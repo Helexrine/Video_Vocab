@@ -1,0 +1,107 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Core = require("../extension/src/core.js");
+const dict = require("../extension/data/dict.json");
+
+const event = (tStartMs, dDurationMs, utf8) => ({ tStartMs, dDurationMs, segs: [{ utf8 }] });
+const analyse = (events, options = {}) => {
+  const sentences = Core.buildSentences(Core.parseJson3({ events }));
+  const occurrences = Core.indexOccurrences(sentences);
+  const entries = {};
+  for (const o of occurrences) {
+    const entry = Core.lookupWord(dict, o.norm);
+    if (entry) entries[o.norm] = entry;
+  }
+  const selected = Core.selectOccurrences(occurrences, entries, { level: 5000, known: {}, book: {}, ...options });
+  return { sentences, selected, words: selected.map((s) => s.entry.word) };
+};
+
+test("人工字幕：跨条拼成一句，去掉音效和说话人标记", () => {
+  const { sentences } = analyse([
+    event(1000, 1000, "[Music]"),
+    event(2000, 2000, "- Dr. Smith wrote\na paper"),
+    event(4000, 2000, "about it. Then he left."),
+  ]);
+  assert.deepEqual(sentences.map((s) => s.text), ["Dr. Smith wrote a paper about it.", "Then he left."]);
+  assert.equal(sentences[0].start > 1.9 && sentences[0].start < 2.3, true);
+});
+
+test("自动字幕：用逐词时间，忽略换行事件和重叠时长", () => {
+  const chunks = Core.parseJson3({ events: [
+    { tStartMs: 0, dDurationMs: 99999, id: 1 },
+    { tStartMs: 1000, dDurationMs: 5000, segs: [{ utf8: "so" }, { utf8: " in", tOffsetMs: 200 }] },
+    { tStartMs: 1990, dDurationMs: 100, aAppend: 1, segs: [{ utf8: "\n" }] },
+    { tStartMs: 2000, dDurationMs: 5000, segs: [{ utf8: "college" }, { utf8: " I", tOffsetMs: 1000 }] },
+  ] });
+  assert.deepEqual(chunks.map((c) => [c.text, c.start]), [["so", 1], ["in", 1.2], ["college", 2], ["I", 3]]);
+  assert.equal(chunks[1].end, 2);
+});
+
+test("没有标点的字幕也会断句", () => {
+  const events = Array.from({ length: 100 }, (_, i) => event(i * 400, 400, "word"));
+  const sentences = Core.buildSentences(Core.parseJson3({ events }));
+  assert.ok(sentences.length > 1);
+  assert.ok(sentences.every((s) => s.text.length < 240));
+});
+
+test("只选出少见词，变形还原成词头", () => {
+  const { words } = analyse([event(0, 3000, "He's been procrastinating because fashions weren't really ephemeral, you know.")]);
+  assert.deepEqual(words, ["procrastinate", "ephemeral"]);
+});
+
+test("人名和缩写不提示，句中小写出现过的词仍提示", () => {
+  const { words } = analyse([event(0, 5000, "I met Nancy at NASA. Epiphany came late. It was an epiphany.")]);
+  assert.deepEqual([...new Set(words)], ["epiphany"]);
+});
+
+test("全大写字幕不会被当成人名", () => {
+  const { words } = analyse([event(0, 3000, "FASHIONS ARE EPHEMERAL AND STRANGE.")]);
+  assert.ok(words.includes("ephemeral"));
+});
+
+test("认识的词不提示，生词表里的常用词会提示", () => {
+  const events = [event(0, 3000, "The ephemeral house.")];
+  assert.deepEqual(analyse(events, { known: { ephemeral: 1 }, book: { house: {} } }).words, ["house"]);
+});
+
+test("原型链上的名字不会被误认为数据", () => {
+  assert.doesNotThrow(() => analyse([event(0, 1000, "constructor valueOf hasOwnProperty")]));
+  assert.equal(Core.lookupWord(dict, "hasownproperty"), null);
+});
+
+test("提前出现、说完后变暗、重复词只留最近一次", () => {
+  const at = (start, word) => ({ start, end: start + 0.5, entry: { word } });
+  const list = [at(10, "a"), at(12, "b"), at(20, "a")];
+  const show = (t) => Core.visibleAt(list, t, { lead: 1, linger: 4, maxItems: 8 }).map((x) => [x.item.entry.word, x.active]);
+  assert.deepEqual(show(8.9), []);
+  assert.deepEqual(show(9), [["a", true]]);
+  assert.deepEqual(show(15), [["b", true], ["a", false]]);
+  assert.deepEqual(show(19.5), [["a", true], ["b", false]]);
+});
+
+test("释义按词性拆分", () => {
+  assert.deepEqual(Core.parseSenses("n. 邻居\nvi.vt. 邻近\nvt. & vi. 结邻\n线粒体"), [
+    { pos: "n.", meaning: "邻居" }, { pos: "vi.vt.", meaning: "邻近" }, { pos: "vt. & vi.", meaning: "结邻" }, { pos: "", meaning: "线粒体" },
+  ]);
+});
+
+test("短语动词按原形查", () => {
+  assert.equal(Core.lookupPhrase(dict, "gave up,").word, "give up");
+  assert.ok(Core.lookupPhrase(dict, "gave up").meaning);
+});
+
+test("导出：缺释义的跳过，按视频分组，链接标题转义", () => {
+  const context = (title, sentence) => ({ title, sentence, videoId: "abc", time: 83.4 });
+  const out = Core.buildHeronExport([
+    { word: "ephemeral", meaning: "adj. 短暂的，短命的\nn. 短命的东西", contexts: [context("A [1]", "Fashions are ephemeral.")] },
+    { word: "blorp", meaning: " ", contexts: [context("A [1]", "x")] },
+    { word: "give up", meaning: "放弃", contexts: [context("B", "Never give up."), context("A [1]", "I give up.")] },
+  ], new Date(2026, 11, 22, 21, 5, 9));
+  assert.deepEqual(out.exported, ["ephemeral", "give up"]);
+  assert.deepEqual(out.skipped.map((w) => w.word), ["blorp"]);
+  assert.equal(out.payload.deck.slug, "video-vocab-2026-12-22-210509");
+  assert.deepEqual(out.payload.items.map((i) => [i.section_order, i.item_order, i.card_type]), [[0, 0, "word"], [1, 0, "word"]]);
+  assert.equal(out.payload.items[0].payload.prompt_sub, "adj. / n.");
+  assert.equal(out.payload.cards[0].body_md, "来源：[A \\[1\\] 01:23](https://www.youtube.com/watch?v=abc&t=83s)");
+  assert.equal(out.payload.cards[1].structured.senses[0].examples.length, 2);
+});

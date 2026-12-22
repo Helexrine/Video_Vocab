@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Video Vocab",
+  "version": "0.1.0",
+  "description": "看 YouTube 时只显示生词，暂停时看完整字幕并挑词，生词可导出到 HeronLab。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAgvBcLrVsV+d4XN3+PXPaIStSmc053+ZSzr3b7aseUWjk3IbjsqlAXPwWLL14N0M5kKc74Aze8CuMVvpw6Z5rmmkw+hXQehLEtoT9+emwCe0Yz9KUXIPnik4GYV5JfF3vueqGMXw1jPtM6yiEAMHxE8FLBtcB+W3yGdzft4JuimbVrlL4S06M+0noJj3f55foz3sTfHE8wB3+kE9SfmdTfuTeORJz1Ihxdz8TGFbThrjrW+1tD/ZkHrM6B96pZY6/XRXTMujRR3USsgBf4sh8/65fgZkv6xXThKDdH+6WSr257dAep2Dh4YBQoo3YiNjQGimYPq18ZuS/A4PSauGkbQIDAQAB",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage", "unlimitedStorage"],
+  "background": { "service_worker": "src/background.js" },
+  "action": { "default_title": "打开生词表" },
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["src/inject.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["src/core.js", "src/content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["src/theme.css", "src/panel.css"], "matches": ["https://www.youtube.com/*"] }
+  ]
+}

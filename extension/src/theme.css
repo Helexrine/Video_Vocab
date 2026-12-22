@@ -1,0 +1,118 @@
+/* 配色与样式来自 Midnight Cobalt & Amber Gold：夜间 / 日间，0 圆角，硬阴影。
+   YouTube 的根字号是 10px，所以这里统一用 px。 */
+:root, :host {
+  color-scheme: dark;
+  --bg-canvas: #0A1D47;
+  --bg-topbar: #061331;
+  --bg-surface: #132B63;
+  --bg-surface-alt: #1B3778;
+  --bg-select-selected: #071538;
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --text-on-canvas: #F8FAFC;
+  --text-on-canvas-muted: #93C5FD;
+  --text-on-accent: #0A1128;
+  --color-accent: #FFC300;
+  --color-accent-hover: #FFD60A;
+  --color-border: #020617;
+  --color-shadow: #020617;
+  --color-success: #34D399;
+  --color-success-bg: #064E3B;
+  --color-warning: #FBBF24;
+  --color-warning-bg: #451A03;
+  --color-danger-bg: #450819;
+  --color-danger-text: #F43F5E;
+  --color-grid-line: rgba(255, 195, 0, 0.08);
+  --border-width: 2.5px;
+  --border-width-strong: 3px;
+  --shadow-sm: 4px 4px 0 var(--color-shadow);
+  --shadow-md: 7px 7px 0 var(--color-shadow);
+  --font-heading: "Cambria", "Microsoft YaHei", Georgia, serif;
+  --font-ui: "Arial", "Microsoft YaHei", sans-serif;
+  --font-mono: "Cascadia Mono", "Microsoft YaHei", monospace;
+}
+
+:root[data-theme="day"], :host([data-theme="day"]) {
+  color-scheme: light;
+  --bg-canvas: #1446A0;
+  --bg-topbar: #0D337A;
+  --bg-surface: #FFFDF7;
+  --bg-surface-alt: #F1F5FF;
+  --bg-select-selected: #D9E6FF;
+  --text-primary: #0B2252;
+  --text-secondary: #365080;
+  --text-muted: #5A6F99;
+  --text-on-canvas: #FFFDF7;
+  --text-on-canvas-muted: #CBE0FF;
+  --text-on-accent: #0B2252;
+  --color-accent: #FFB703;
+  --color-accent-hover: #FFC933;
+  --color-border: #0B2866;
+  --color-shadow: #0B2866;
+  --color-success: #0E8A4E;
+  --color-success-bg: #E3F7EC;
+  --color-warning: #B45309;
+  --color-warning-bg: #FEF3C7;
+  --color-danger-bg: #FFE4E6;
+  --color-danger-text: #9F1239;
+  --color-grid-line: rgba(255, 255, 255, 0.09);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+button, input, select, textarea { font: inherit; color: inherit; border-radius: 0; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font: 700 13px/1.4 var(--font-ui);
+  color: var(--text-primary);
+  background: var(--bg-surface-alt);
+  border: var(--border-width) solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+.btn:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--color-shadow); }
+.btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--color-shadow); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn--primary { background: var(--color-accent); color: var(--text-on-accent); }
+.btn--danger { background: var(--color-danger-bg); color: var(--color-danger-text); border-color: var(--color-danger-text); }
+
+.sq-btn {
+  flex: none;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 12px/1 var(--font-ui);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 2px solid var(--color-border);
+}
+.sq-btn:hover { background: var(--color-accent); color: var(--text-on-accent); }
+.sq-btn.is-on { background: var(--color-accent); color: var(--text-on-accent); }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  font: 700 11px/1.5 var(--font-mono);
+  border: 2px solid var(--color-border);
+  white-space: nowrap;
+}
+.badge--success { background: var(--color-success-bg); color: var(--color-success); }
+.badge--warning { background: var(--color-warning-bg); color: var(--color-warning); }
+
+input[type="range"] { accent-color: var(--color-accent); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

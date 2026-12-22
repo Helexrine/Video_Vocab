@@ -1,0 +1,357 @@
+// 纯逻辑：字幕解析、生词筛选、HeronLab 导出。
+// 不碰 DOM 和 chrome API，content script、service worker、生词表页面和 node 测试共用。
+(function (root) {
+  "use strict";
+
+  const DEFAULT_SETTINGS = {
+    enabled: true,
+    level: 5000, // 认识最常用的多少个词，排名比它靠后的才算生词
+    lead: 1, // 提前几秒出现
+    linger: 4, // 说完后继续高亮几秒
+    maxItems: 8, // 侧栏最多保留几个词
+    theme: "night",
+  };
+
+  // 缩写去掉尾巴后就是基础词，没有提示价值
+  const CONTRACTION = /^(?:[a-z]+n't|(?:i|you|he|she|it|we|they|that|there|here|what|who|where|when|how|why|let)'(?:s|m|re|ve|ll|d)|y'all|ma'am|o'clock|'?(?:em|cause|til|bout))$/;
+  const TOKEN = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
+  const SENTENCE_END = /[.!?…]["'”’)\]]*$/;
+  const ABBREVIATION = /(?:^|\s)(?:mr|mrs|ms|dr|prof|st|vs|etc|e\.g|i\.e|jr|sr|[a-z])\.$/i;
+
+  // ---------- 字幕 ----------
+
+  /** 把 YouTube json3 字幕转成带时间的词块：[{text, start, end}]，时间单位为秒。 */
+  function parseJson3(data) {
+    const events = (data && data.events ? data.events : []).filter(
+      (e) => e.segs && !e.aAppend && e.segs.some((s) => s.utf8 && s.utf8.trim())
+    );
+    const chunks = [];
+    events.forEach((event, i) => {
+      const start = event.tStartMs || 0;
+      let end = start + (event.dDurationMs || 3000);
+      const next = events[i + 1];
+      // 自动字幕是滚动显示的，前后两条的时间会重叠
+      if (next && next.tStartMs > start) end = Math.min(end, next.tStartMs);
+      const timed = event.segs.some((s) => s.tOffsetMs);
+      if (timed) {
+        event.segs.forEach((seg, j) => {
+          const from = start + (seg.tOffsetMs || 0);
+          const following = event.segs[j + 1];
+          const to = following && following.tOffsetMs ? start + following.tOffsetMs : end;
+          pushWords(chunks, (seg.utf8 || "").trim(), from, Math.max(from, to));
+        });
+      } else {
+        pushWords(chunks, event.segs.map((s) => s.utf8 || "").join(""), start, end);
+      }
+    });
+    return chunks;
+  }
+
+  /** 人工字幕只有整句时间，按字符位置估算每个词说出的时刻。 */
+  function pushWords(chunks, raw, startMs, endMs) {
+    const text = raw
+      .replace(/\[[^\]]*\]|♪|♫/g, " ")
+      .replace(/^\s*(?:-|>>+)\s*/gm, " ")
+      .replace(/[\u200b\u200e\u200f\ufeff]/g, "");
+    const total = text.length || 1;
+    for (const m of text.matchAll(/\S+/g)) {
+      const at = (offset) => (startMs + ((endMs - startMs) * offset) / total) / 1000;
+      chunks.push({ text: m[0], start: at(m.index), end: at(m.index + m[0].length) });
+    }
+  }
+
+  /** 把词块拼成句子。自动字幕可能没有标点，这时按停顿和长度切。 */
+  function buildSentences(chunks) {
+    const sentences = [];
+    let current = null;
+    const close = () => {
+      if (current) {
+        current.text = current.chunks.map((c) => c.text).join(" ");
+        sentences.push(current);
+      }
+      current = null;
+    };
+    for (const chunk of chunks) {
+      if (current) {
+        const last = current.chunks[current.chunks.length - 1];
+        const gap = chunk.start - last.end;
+        const tooLong = current.length > 220 || (current.length > 90 && gap > 0.35);
+        if (gap > 1.5 || tooLong) close();
+      }
+      if (!current) current = { start: chunk.start, end: chunk.end, chunks: [], length: 0 };
+      current.chunks.push(chunk);
+      current.end = Math.max(current.end, chunk.end);
+      current.length += chunk.text.length + 1;
+      if (SENTENCE_END.test(chunk.text) && !ABBREVIATION.test(chunk.text)) close();
+    }
+    close();
+    return sentences;
+  }
+
+  /** 某一时刻正在说的句子；两句之间的停顿归前一句。第一句之前返回 -1。 */
+  function sentenceIndexAt(sentences, time) {
+    let lo = 0;
+    let hi = sentences.length - 1;
+    let found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (sentences[mid].start <= time + 0.05) {
+        found = mid;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    return found;
+  }
+
+  // ---------- 词 ----------
+
+  function tokensOf(text) {
+    return [...text.matchAll(TOKEN)].map((m) => ({ text: m[0], index: m.index }));
+  }
+
+  /** 去掉大小写和所有格，得到用来查词典的形式；数字和缩写返回空串。 */
+  function normalise(token) {
+    let word = token.toLowerCase().replace(/’/g, "'");
+    if (/\d/.test(word) || CONTRACTION.test(word)) return "";
+    word = word.replace(/'(?:s|re|ve|ll|d|m)$/, "").replace(/'$/, "");
+    return word.length > 1 ? word : "";
+  }
+
+  const own = (object, key) => (Object.prototype.hasOwnProperty.call(object, key) ? object[key] : undefined);
+
+  /** 在词典里查一个词，返回 {word, rank, phonetic, meaning} 或 null。 */
+  function lookupWord(dict, normalised) {
+    const get = (w) => {
+      const head = own(dict.forms, w) || w;
+      const row = own(dict.words, head);
+      return row ? { word: head, rank: row[0], phonetic: row[1], meaning: row[2] } : null;
+    };
+    const direct = get(normalised);
+    if (direct || !normalised.includes("-")) return direct;
+    // 词典没有的复合词（deadline-based），取其中最少见的一部分
+    return normalised.split("-").filter((p) => p.length > 2).map(get).filter(Boolean)
+      .sort((a, b) => b.rank - a.rank)[0] || null;
+  }
+
+  /** 查短语动词：gave up -> give up。 */
+  function lookupPhrase(dict, text) {
+    const parts = tokensOf(text).map((t) => t.text.toLowerCase().replace(/’/g, "'"));
+    const plain = parts.join(" ");
+    const lemma = [own(dict.forms, parts[0]) || parts[0], ...parts.slice(1)].join(" ");
+    for (const phrase of [plain, lemma]) {
+      const meaning = own(dict.phrases, phrase);
+      if (meaning) return { word: phrase, rank: 0, phonetic: "", meaning };
+    }
+    return { word: plain, rank: 0, phonetic: "", meaning: "" };
+  }
+
+  /**
+   * 找出专有名词：在句子中间只以大写形式出现过的词。
+   * 全大写字幕没有大小写信息，不做判断。
+   */
+  function findProperNouns(sentences) {
+    const lower = new Set();
+    const upperMid = new Set();
+    let capsTokens = 0;
+    let total = 0;
+    for (const s of sentences) {
+      tokensOf(s.text).forEach((t, i) => {
+        if (!/^\p{L}{2,}/u.test(t.text)) return;
+        const word = normalise(t.text);
+        if (!word) return;
+        total++;
+        const isCaps = t.text === t.text.toUpperCase();
+        if (isCaps) capsTokens++;
+        const first = t.text[0];
+        if (first === first.toLowerCase()) lower.add(word);
+        else if (i > 0 || isCaps) upperMid.add(word);
+      });
+    }
+    if (total && capsTokens / total > 0.6) return new Set();
+    return new Set([...upperMid].filter((w) => !lower.has(w)));
+  }
+
+  /** 整个视频里词典能查到的所有词，按出现时间排序。是否显示由 selectOccurrences 决定。 */
+  function indexOccurrences(sentences) {
+    const proper = findProperNouns(sentences);
+    const out = [];
+    sentences.forEach((sentence, si) => {
+      for (const chunk of sentence.chunks) {
+        for (const token of tokensOf(chunk.text)) {
+          const norm = normalise(token.text);
+          if (norm) {
+            out.push({ norm, form: token.text, start: chunk.start, end: chunk.end, sentence: si, proper: proper.has(norm) });
+          }
+        }
+      }
+    });
+    return out;
+  }
+
+  /**
+   * 按水平和用户操作筛选。
+   * entries: {norm: 词典条目}；known: {词头: 时间}；book: {词头: 生词}
+   * 生词表里的词总是提示，标为“认识”的词从不提示。
+   */
+  function selectOccurrences(occurrences, entries, { level, known, book }) {
+    return occurrences
+      .map((o) => ({ ...o, entry: own(entries, o.norm) }))
+      .filter(({ entry, proper }) => {
+        if (!entry || own(known, entry.word)) return false;
+        if (own(book, entry.word)) return true;
+        return !proper && entry.rank > level;
+      });
+  }
+
+  /** 某一时刻侧栏该显示的词，新的在前。只由时间决定，所以拖动进度条也正确。 */
+  function visibleAt(selected, time, { lead, linger, maxItems }) {
+    const seen = new Set();
+    const out = [];
+    for (let i = upperBound(selected, time + lead) - 1; i >= 0 && out.length < maxItems; i--) {
+      const item = selected[i];
+      if (seen.has(item.entry.word)) continue;
+      seen.add(item.entry.word);
+      out.push({ item, active: time <= item.end + linger });
+    }
+    return out;
+  }
+
+  function upperBound(list, time) {
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].start <= time) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  // ---------- 释义 ----------
+
+  const POS_LINE = /^([a-z]+\.(?:\s*&?\s*[a-z]+\.)*)\s*(.*)$/i;
+
+  /** "adj. 短暂的\nn. 短命的东西" -> [{pos, meaning}] */
+  function parseSenses(meaning) {
+    return String(meaning || "")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const m = line.match(POS_LINE);
+        return m && m[2] ? { pos: m[1], meaning: m[2] } : { pos: "", meaning: line };
+      });
+  }
+
+  /** 侧栏用的极短释义，只留第一个词性的前几个意思。 */
+  function shortGloss(meaning, count = 2) {
+    const [first] = parseSenses(meaning);
+    if (!first) return { pos: "", text: "" };
+    return { pos: first.pos, text: first.meaning.split(/[，；]/).slice(0, count).join("，") };
+  }
+
+  function formatTime(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    const pad = (n) => String(n).padStart(2, "0");
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${pad(m)}:${pad(s % 60)}`;
+  }
+
+  function videoUrl(videoId, seconds) {
+    return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&t=${Math.max(0, Math.floor(seconds))}s`;
+  }
+
+  // ---------- 导出到 HeronLab（QuizImportPayload v1） ----------
+
+  const MAX_EXPORT_BYTES = 10 * 1024 * 1024;
+
+  /**
+   * 没有释义的词无法出题，放进 skipped 交给界面提示。
+   * slug 和 source_ref 带时间戳：HeronLab 会拒绝重复的导入。
+   */
+  function buildHeronExport(words, now = new Date()) {
+    const pad = (n) => String(n).padStart(2, "0");
+    const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const stamp = `${date}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const skipped = [];
+    const usable = [];
+    for (const w of words) (parseSenses(w.meaning).length ? usable : skipped).push(w);
+
+    const sectionOf = (w) => (w.contexts[0] && w.contexts[0].title) || "未分类";
+    const sections = [...new Set(usable.map(sectionOf))];
+    const itemCounts = new Map();
+    const items = [];
+    const cards = [];
+    const ordered = [...usable].sort((a, b) => sections.indexOf(sectionOf(a)) - sections.indexOf(sectionOf(b)));
+    for (const w of ordered) {
+      const section = sectionOf(w);
+      const order = itemCounts.get(section) || 0;
+      itemCounts.set(section, order + 1);
+      const senses = parseSenses(w.meaning);
+      const examples = [...new Set(w.contexts.map((c) => c.sentence).filter(Boolean))];
+      items.push({
+        section_title: section,
+        section_order: sections.indexOf(section),
+        item_order: order,
+        prompt: senses.map((s) => s.meaning).join("；"),
+        answer_canonical: w.word,
+        aliases: [],
+        payload: {
+          prompt_sub: [...new Set(senses.map((s) => s.pos).filter(Boolean))].join(" / "),
+          hint: `${w.word[0]}-`,
+          explanation: examples.join("\n"),
+        },
+        card_ref: w.word,
+        card_type: "word", // HeronLab 没有短语类型，短语也用单词卡
+      });
+      cards.push({
+        card_type: "word",
+        canonical_name: w.word,
+        aliases: [],
+        structured: {
+          senses: senses.map((s, i) => ({
+            pos: s.pos,
+            meaning: s.meaning,
+            examples: i === 0 ? examples : [],
+            synonyms: [],
+            antonyms: [],
+          })),
+        },
+        body_md: w.contexts.map((c) => {
+          const label = `${c.title || "YouTube"} ${formatTime(c.time)}`.replace(/[\\[\]]/g, "\\$&");
+          return `来源：[${label}](${videoUrl(c.videoId, c.time)})`;
+        }).join("\n\n"),
+      });
+    }
+    return {
+      skipped,
+      exported: ordered.map((w) => w.word),
+      filename: `video-vocab-${stamp}.json`,
+      payload: {
+        schema_version: 1,
+        deck: {
+          title: `Video Vocab ${date} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
+          slug: `video-vocab-${stamp}`,
+          description: "从视频收集的生词",
+          question_type: "text_recall",
+          source_type: "video_vocab",
+          source_ref: `export-${stamp}`,
+          tags: ["video"],
+        },
+        items,
+        cards,
+        source_meta: { tool: "Video_Vocab" },
+      },
+    };
+  }
+
+  const api = {
+    DEFAULT_SETTINGS, MAX_EXPORT_BYTES,
+    parseJson3, buildSentences, sentenceIndexAt, tokensOf, normalise, lookupWord, lookupPhrase,
+    findProperNouns, indexOccurrences, selectOccurrences, visibleAt,
+    parseSenses, shortGloss, formatTime, videoUrl, buildHeronExport,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.VVCore = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);

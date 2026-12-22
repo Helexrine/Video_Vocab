@@ -1,0 +1,56 @@
+# Video Vocab
+
+看 YouTube 时不开完整字幕，只在视频旁边显示你可能不认识的词。暂停时才显示完整字幕，可以把没反应过来的词挑进生词表，再导出到 [HeronLab](https://github.com/Helexrine/HeronLab) 的 quiz 里复习。
+
+适用于 Edge 和 Chrome（111 以上）。
+
+## 安装
+
+1. 下载这个仓库（Code → Download ZIP）并解压。
+2. 打开 `edge://extensions`，开启“开发人员模式”。
+3. 点“加载解压缩的扩展”，选择里面的 `extension` 文件夹。
+4. 刷新已经打开的 YouTube 页面。
+
+更新时覆盖原来的文件夹，在扩展页面点“重新加载”，再刷新 YouTube。生词表会保留；从浏览器里移除扩展会清空生词表。
+
+## 用法
+
+- **侧边生词**：词说出来前约 1 秒出现，说完后逐渐变暗。`＋` 加入生词表，`认识` 以后不再提示。影院模式和全屏时叠在画面右上角，鼠标移上去才显示按钮。
+- **词汇量滑块**：数值越大，提示越少。词太多就调高，漏词就调低。
+- **暂停**：显示当前句和上一句。点单词加入生词表，按住拖动可以选短语。加入过的词以后总会提示，再常用也会。
+- **生词表**：点浏览器工具栏上的扩展图标，或侧栏的“生词表”。可以改释义、搜索、删除、恢复“认识”的词。
+- **导出**：默认只导出新词，也可以勾选后导出。在 HeronLab 的 quiz 里打开“导入 / 草案”，选择下载的 JSON 文件。HeronLab 遇到同名单词卡会覆盖，重复导出前请留意。
+
+生词和设置只存在本机浏览器里，扩展不会把它们发送到任何地方。
+
+## 限制
+
+- 只支持 YouTube，并且视频要有英文字幕（人工或自动生成）。
+- 人工字幕只有整句的时间，句中每个词的时刻是估算的；自动字幕有逐词时间。
+- 释义来自离线词典，不会按上下文选词义。
+
+## 开发
+
+扩展没有构建步骤，`extension/` 就是全部内容。
+
+| 文件 | 作用 |
+| --- | --- |
+| `src/inject.js` | 在页面环境里取得英文字幕 |
+| `src/content.js` | 播放页的侧栏和暂停字幕 |
+| `src/background.js` | 查词典，统一写入生词数据 |
+| `src/core.js` | 字幕解析、生词筛选、导出格式（纯逻辑） |
+| `pages/wordbook.*` | 生词表和设置 |
+| `data/dict.json` | 由 `tools/build_dict.py` 生成 |
+
+```sh
+node --test test/*.test.js              # 单元测试
+npm i --no-save playwright && npx playwright install chromium
+node test/e2e.js                        # 端到端测试，使用模拟的播放页
+```
+
+## 数据来源与许可
+
+代码使用 MIT 许可。`extension/data/dict.json` 由以下数据合并而成，按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供，详见 [NOTICE](extension/data/NOTICE.md)：
+
+- 释义、音标、词形：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）
+- 口语词频：[FrequencyWords](https://github.com/hermitdave/FrequencyWords)（CC BY-SA 4.0，来自 OpenSubtitles 2018）

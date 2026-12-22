@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="night">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>生词表 · Video Vocab</title>
+  <link rel="icon" href="../icons/48.png">
+  <link rel="stylesheet" href="../src/theme.css">
+  <link rel="stylesheet" href="wordbook.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Video Vocab 生词表</h1>
+    <button type="button" class="btn" id="theme"></button>
+  </header>
+  <main>
+    <section class="panel">
+      <div class="toolbar">
+        <input type="search" id="search" placeholder="搜索单词、释义或例句" aria-label="搜索">
+        <select id="filter" aria-label="筛选">
+          <option value="all">全部</option>
+          <option value="new">未导出</option>
+          <option value="exported">已导出</option>
+          <option value="empty">缺释义</option>
+          <option value="known">认识（不再提示）</option>
+        </select>
+        <button type="button" class="btn btn--danger" id="remove" hidden></button>
+        <button type="button" class="btn btn--primary" id="export"></button>
+      </div>
+      <p class="notice" id="notice" role="status" hidden></p>
+      <div id="rows"></div>
+    </section>
+
+    <section class="panel settings">
+      <h2>设置</h2>
+      <label for="level">我的词汇量<small>常用度排在这个数之后的词会提示</small></label>
+      <input type="range" id="level" min="1000" max="15000" step="500"><output for="level"></output>
+      <label for="lead">提前出现（秒）<small>词说出来之前多久显示</small></label>
+      <input type="range" id="lead" min="0" max="5" step="0.5"><output for="lead"></output>
+      <label for="linger">高亮保留（秒）<small>词说完之后继续高亮多久</small></label>
+      <input type="range" id="linger" min="1" max="15" step="1"><output for="linger"></output>
+      <label for="maxItems">侧栏最多几个词</label>
+      <input type="range" id="maxItems" min="3" max="20" step="1"><output for="maxItems"></output>
+    </section>
+  </main>
+  <script src="../src/core.js"></script>
+  <script src="wordbook.js"></script>
+</body>
+</html>
