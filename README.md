@@ -16,7 +16,12 @@
 ## 用法
 
 - **侧边生词**：词说出来前约 1 秒出现，说完后逐渐变暗。`＋` 加入生词表，`认识` 以后不再提示。影院模式和全屏时叠在画面右上角，鼠标移上去才显示按钮。
-- **词汇量滑块**：数值越大，提示越少。词太多就调高，漏词就调低。
+- **哪些词算生词**：侧栏底部可以快速切换，设置页有说明和例词预览。四种标准任选一种：
+  - 词汇量：按认识多少个独立的词，派生词（unusable）和意思明显的合成词（playground）跟着词根走。
+  - CEFR 等级：A1 到 C1。词表没有收录的词按常用程度估计。
+  - 雅思分数：官方没有按分数划分的词表，这里由 CEFR 对照和词频换算，是近似值。
+  - 考试词表：高考、四级、六级、考研、雅思、托福、GRE。
+- **不会提示的词**：人名、地名、品牌，以及你标过“认识”的词。暂停时手动挑的词不受限制。
 - **暂停**：显示当前句和上一句。点单词加入生词表，按住拖动可以选短语。加入过的词以后总会提示，再常用也会。
 - **生词表**：点浏览器工具栏上的扩展图标，或侧栏的“生词表”。可以改释义、搜索、删除、恢复“认识”的词。
 - **导出**：默认只导出新词，也可以勾选后导出。在 HeronLab 的 quiz 里打开“导入 / 草案”，选择下载的 JSON 文件。HeronLab 遇到同名单词卡会覆盖，重复导出前请留意。
@@ -39,7 +44,7 @@
 | `src/content.js` | 播放页的侧栏和暂停字幕 |
 | `src/background.js` | 查词典，统一写入生词数据 |
 | `src/core.js` | 字幕解析、生词筛选、导出格式（纯逻辑） |
-| `pages/wordbook.*` | 生词表和设置 |
+| `pages/wordbook.*` | 生词表和设置页 |
 | `data/dict.json` | 由 `tools/build_dict.py` 生成 |
 
 ```sh
@@ -52,5 +57,7 @@ node test/e2e.js                        # 端到端测试，使用模拟的播�
 
 代码使用 MIT 许可。`extension/data/dict.json` 由以下数据合并而成，按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供，详见 [NOTICE](extension/data/NOTICE.md)：
 
-- 释义、音标、词形：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）
-- 口语词频：[FrequencyWords](https://github.com/hermitdave/FrequencyWords)（CC BY-SA 4.0，来自 OpenSubtitles 2018）
+- 释义、音标、词形、考试大纲标注：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）
+- 词频：[wordfreq](https://github.com/rspeer/wordfreq)（CC BY-SA 4.0，含 SUBTLEX 等语料）
+- CEFR 等级：[CEFR-J Vocabulary Profile 1.5 与 Octanove Vocabulary Profile](https://github.com/openlanguageprofiles/olp-en-cefrj)
+- 人名：Names Corpus，Mark Kantrowitz

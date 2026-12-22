@@ -3,7 +3,7 @@
 
   const Core = globalThis.VVCore;
   const $ = (id) => document.getElementById(id);
-  const SETTING_IDS = ["level", "lead", "linger", "maxItems"];
+  const SETTING_IDS = ["lead", "linger", "maxItems"];
 
   let book = {};
   let known = {};
@@ -129,7 +129,63 @@
       h("tbody", {}, ...words.map(row))));
   }
 
+  const save = (changes) => act({ type: "setSettings", settings: changes });
+
+  function renderGrade() {
+    const { key, options } = Core.CONTROLS[settings.standard];
+    if (options) {
+      $("grade").replaceChildren("我的水平", ...options.map(([value, text]) => {
+        const on = settings[key] === value;
+        const button = h("button", { type: "button", className: `sq-btn${on ? " is-on" : ""}` }, text);
+        button.setAttribute("aria-pressed", on);
+        button.addEventListener("click", () => save({ [key]: value }));
+        return button;
+      }));
+    } else if (!$("level")) {
+      const output = h("output", {}, String(settings.level));
+      const slider = h("input", { type: "range", id: "level", min: "1000", max: "15000", step: "500" });
+      slider.value = settings.level;
+      slider.setAttribute("aria-label", "我的词汇量");
+      slider.addEventListener("input", () => {
+        output.textContent = slider.value;
+        preview({ ...settings, level: Number(slider.value) });
+      });
+      slider.addEventListener("change", () => save({ level: Number(slider.value) }));
+      $("grade").replaceChildren("我大约认识", slider, output, "个词");
+    } else if (document.activeElement !== $("level")) {
+      $("level").value = settings.level;
+      $("level").nextElementSibling.textContent = settings.level;
+    }
+  }
+
+  let previewKey = "";
+  async function preview(forSettings) {
+    const key = JSON.stringify(["standard", "level", "cefr", "ielts", "exam"].map((k) => forSettings[k]));
+    if (key === previewKey) return;
+    previewKey = key;
+    const result = await act({ type: "preview", settings: forSettings });
+    if (!result || key !== previewKey) return; // 拖动时只显示最后一次的结果
+    for (const side of ["known", "unknown"]) {
+      $(`preview-${side}`).replaceChildren(...result[side].flatMap((e, i) => [
+        ...(i ? [", "] : []), h("span", { title: e.meaning }, e.word)]));
+    }
+  }
+
+  function renderView() {
+    const showSettings = location.hash === "#settings";
+    $("view-settings").hidden = !showSettings;
+    $("view-words").hidden = showSettings;
+    for (const link of document.querySelectorAll("nav a")) {
+      if ((link.hash === "#settings") === showSettings) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    if (showSettings) preview(settings);
+  }
+
   function renderSettings() {
+    document.querySelector(`input[name="standard"][value="${settings.standard}"]`).checked = true;
+    renderGrade();
+    renderView();
     for (const id of SETTING_IDS) {
       if (document.activeElement === $(id)) continue;
       $(id).value = settings[id];
@@ -167,6 +223,10 @@
   $("rows").addEventListener("focusout", (e) => {
     if (e.target.tagName === "TEXTAREA") setTimeout(render, 150);
   });
+  for (const radio of document.querySelectorAll('input[name="standard"]')) {
+    radio.addEventListener("change", () => save({ standard: radio.value }));
+  }
+  window.addEventListener("hashchange", renderView);
   for (const id of SETTING_IDS) {
     $(id).addEventListener("input", () => { $(id).nextElementSibling.textContent = $(id).value; });
     $(id).addEventListener("change", () => act({ type: "setSettings", settings: { [id]: Number($(id).value) } }));

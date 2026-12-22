@@ -5,12 +5,72 @@
 
   const DEFAULT_SETTINGS = {
     enabled: true,
-    level: 5000, // 认识最常用的多少个词，排名比它靠后的才算生词
+    standard: "size", // 按哪种标准判断生词：size | cefr | ielts | exam
+    level: 6000, // size：认识多少个词（按词族算）
+    cefr: "B2",
+    ielts: 6.5,
+    exam: "cet6",
     lead: 1, // 提前几秒出现
     linger: 4, // 说完后继续高亮几秒
     maxItems: 8, // 侧栏最多保留几个词
     theme: "night",
   };
+
+  const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"];
+
+  // 雅思没有官方分级词表。这里先按雅思公布的对照换成 CEFR（5 分为 B1 上限、6.5 为 B2、8 为 C1），
+  // 再用各级词汇的难度分界插值，得到相当于认识多少个词。
+  const IELTS_SIZES = { 4: 2300, 4.5: 2700, 5: 3100, 5.5: 3700, 6: 4400, 6.5: 5100, 7: 6400, 7.5: 7900, 8: 9500, 8.5: 11500, 9: 14000 };
+
+  // bits 对应 dict.json 里的考试掩码，包含更低阶的考试；比 size 更常见的超纲词也算认识
+  const EXAMS = {
+    gk: { name: "高考", bits: 0b11, size: 3500 },
+    cet4: { name: "四级", bits: 0b111, size: 4800 },
+    cet6: { name: "六级", bits: 0b1111, size: 6500 },
+    ky: { name: "考研", bits: 0b10111, size: 6500 },
+    ielts: { name: "雅思词表", bits: 0b1000111, size: 7000 },
+    toefl: { name: "托福词表", bits: 0b101111, size: 8000 },
+    gre: { name: "GRE 词表", bits: 0b11111111, size: 14000 },
+  };
+
+  /** 按用户选的标准，这个词是不是生词。 */
+  function isUnfamiliar(entry, settings) {
+    switch (settings.standard) {
+      case "cefr":
+        return Math.abs(entry.cefr) > CEFR_LEVELS.indexOf(settings.cefr) + 1;
+      case "ielts":
+        return entry.rank > (IELTS_SIZES[settings.ielts] || IELTS_SIZES[6.5]);
+      case "exam": {
+        const exam = EXAMS[settings.exam] || EXAMS.cet6;
+        return !(entry.exams & exam.bits) && entry.rank > exam.size;
+      }
+      default:
+        return entry.rank > settings.level;
+    }
+  }
+
+  const CONTROLS = {
+    size: { key: "level", label: "词汇量" },
+    cefr: { key: "cefr", label: "CEFR", options: CEFR_LEVELS.slice(0, 5).map((l) => [l, l]) },
+    ielts: { key: "ielts", label: "雅思分数", options: Object.keys(IELTS_SIZES).map(Number).sort((a, b) => a - b).map((n) => [n, n.toFixed(1)]) },
+    exam: { key: "exam", label: "考试词表", options: Object.entries(EXAMS).map(([id, e]) => [id, e.name]) },
+  };
+
+  /** 按当前标准，刚好认识和刚好不认识的例词，给设置页预览用。 */
+  function previewWords(dict, settings, count = 14) {
+    const all = Object.keys(dict.words)
+      .filter((w) => !w.includes("-") && w.length > 3 && !dict.words[w][5] && (dict.words[w][4] || dict.words[w][3] > 0))
+      .map((w) => lookupWord(dict, w))
+      .filter((e, i, list) => e && list[i].word === e.word)
+      .sort((a, b) => a.rank - b.rank || (a.word < b.word ? -1 : 1));
+    const spread = (list) => {
+      const step = Math.max(1, Math.floor(list.length / count));
+      return list.filter((_, i) => i % step === Math.floor(step / 2)).slice(0, count);
+    };
+    const unknown = all.filter((e) => isUnfamiliar(e, settings));
+    const familiar = all.filter((e) => !isUnfamiliar(e, settings));
+    return { known: spread(familiar.slice(-420)), unknown: spread(unknown.slice(0, 420)) };
+  }
 
   // 缩写去掉尾巴后就是基础词，没有提示价值
   const CONTRACTION = /^(?:[a-z]+n't|(?:i|you|he|she|it|we|they|that|there|here|what|who|where|when|how|why|let)'(?:s|m|re|ve|ll|d)|y'all|ma'am|o'clock|'?(?:em|cause|til|bout))$/;
@@ -124,7 +184,9 @@
     const get = (w) => {
       const head = own(dict.forms, w) || w;
       const row = own(dict.words, head);
-      return row ? { word: head, rank: row[0], phonetic: row[1], meaning: row[2], exam: row[3] === 1 } : null;
+      return row
+        ? { word: head, rank: row[0], phonetic: row[1], meaning: row[2], cefr: row[3], exams: row[4], quiet: row[5] === 1 }
+        : null;
     };
     const direct = get(normalised);
     if (direct || !normalised.includes("-")) return direct;
@@ -180,7 +242,9 @@
         for (const token of tokensOf(chunk.text)) {
           const norm = normalise(token.text);
           if (norm) {
-            out.push({ norm, form: token.text, start: chunk.start, end: chunk.end, sentence: si, proper: proper.has(norm) });
+            // iPhone、YouTube 这类中间有大写的一定是品牌或人名
+            const brand = /\p{Ll}\p{Lu}/u.test(token.text);
+            out.push({ norm, brand, form: token.text, start: chunk.start, end: chunk.end, sentence: si, proper: proper.has(norm) });
           }
         }
       }
@@ -193,14 +257,15 @@
    * entries: {norm: 词典条目}；known: {词头: 时间}；book: {词头: 生词}
    * 生词表里的词总是提示，标为“认识”的词从不提示。
    */
-  function selectOccurrences(occurrences, entries, { level, known, book }) {
+  function selectOccurrences(occurrences, entries, { settings, known, book }) {
     return occurrences
       .map((o) => ({ ...o, entry: own(entries, o.norm) }))
-      .filter(({ entry, proper }) => {
+      .filter(({ entry, proper, brand }) => {
         if (!entry || own(known, entry.word)) return false;
         if (own(book, entry.word)) return true;
+        if (brand || entry.quiet) return false;
         // 考试大纲里的词即使总是大写（Instant Gratification Monkey）也不是人名
-        return (!proper || entry.exam) && entry.rank > level;
+        return (!proper || entry.exams > 0) && isUnfamiliar(entry, settings);
       });
   }
 
@@ -348,7 +413,7 @@
   }
 
   const api = {
-    DEFAULT_SETTINGS, MAX_EXPORT_BYTES,
+    DEFAULT_SETTINGS, MAX_EXPORT_BYTES, CEFR_LEVELS, IELTS_SIZES, EXAMS, CONTROLS, isUnfamiliar, previewWords,
     parseJson3, buildSentences, sentenceIndexAt, tokensOf, normalise, lookupWord, lookupPhrase,
     findProperNouns, indexOccurrences, selectOccurrences, visibleAt,
     parseSenses, shortGloss, formatTime, videoUrl, buildHeronExport,

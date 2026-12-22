@@ -12,7 +12,7 @@ const analyse = (events, options = {}) => {
     const entry = Core.lookupWord(dict, o.norm);
     if (entry) entries[o.norm] = entry;
   }
-  const selected = Core.selectOccurrences(occurrences, entries, { level: 5000, known: {}, book: {}, ...options });
+  const selected = Core.selectOccurrences(occurrences, entries, { settings: { standard: "size", level: 6000 }, known: {}, book: {}, ...options });
   return { sentences, selected, words: selected.map((s) => s.entry.word) };
 };
 
@@ -57,6 +57,27 @@ test("人名和缩写不提示，句中小写出现过的词仍提示", () => {
 test("总是大写的普通词汇不会被当成人名", () => {
   const { words } = analyse([event(0, 5000, "Meet the Instant Gratification Monkey and Nancy Kerrigan.")]);
   assert.deepEqual(words, ["gratification"]);
+});
+
+test("品牌、派生词和常见合成词不会当成生词", () => {
+  const { words } = analyse([
+    event(0, 5000, "My iPhone is unusable and the old iphone near the playground staircase is weirdly long-term."),
+  ]);
+  assert.deepEqual(words, []);
+  assert.deepEqual(analyse([event(0, 3000, "a podcast about unhappiness and a listless selfie")]).words, ["listless"]);
+});
+
+test("四种标准：越高的水平提示越少，难词始终提示", () => {
+  const events = [event(0, 9000, "The banker felt frustration, dread and a dormant, ephemeral, meticulous solitude.")];
+  const at = (settings) => analyse(events, { settings }).words;
+  for (const [standard, key, values] of [
+    ["size", "level", [3000, 6000, 12000]], ["cefr", "cefr", ["A2", "B2", "C1"]],
+    ["ielts", "ielts", [4, 6.5, 8]], ["exam", "exam", ["gk", "cet4", "cet6"]],
+  ]) {
+    const counts = values.map((value) => at({ standard, [key]: value }).length);
+    assert.ok(counts[0] > counts[1] && counts[1] >= counts[2] && counts[2] > 0, `${standard}: ${counts}`);
+    assert.ok(at({ standard, [key]: values[2] }).includes("ephemeral"), standard);
+  }
 });
 
 test("全大写字幕不会被当成人名", () => {

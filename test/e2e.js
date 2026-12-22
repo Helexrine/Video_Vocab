@@ -157,6 +157,19 @@ q('advert');setTimeout(()=>p.classList.remove('ad-showing'),1500);
   await page.locator("#video-vocab-panel").getByRole("button", { name: "关", exact: true }).click();
   await caption.waitFor();
 
+  // 侧栏里切换标准：四级水平会比 C1 提示更多
+  const total = async () => Number((await page.locator("#video-vocab-panel .message").textContent()).match(/\d+/)[0]);
+  await seek(0.2);
+  const foot = page.locator("#video-vocab-panel .foot");
+  await foot.locator("select").first().selectOption("cefr");
+  await foot.locator("select").nth(1).selectOption("C1");
+  await page.waitForTimeout(300);
+  const few = await total();
+  await foot.locator("select").nth(1).selectOption("A1");
+  await page.waitForTimeout(300);
+  assert.ok((await total()) > few);
+  await foot.locator("select").first().selectOption("size");
+
   // 站内跳转到没有英文字幕的视频
   await page.evaluate(() => { history.pushState({}, "", "/watch?v=noenglish"); document.dispatchEvent(new Event("yt-navigate-finish")); });
   await page.locator("#video-vocab-panel .message", { hasText: "没有英文字幕" }).waitFor();
@@ -196,7 +209,24 @@ q('advert');setTimeout(()=>p.classList.remove('ad-showing'),1500);
   await bookPage.locator("#theme").click();
   await bookPage.waitForTimeout(300);
   await shot(bookPage, "wordbook-night");
+  await bookPage.locator("nav a", { hasText: "设置" }).click();
+  const unknown = bookPage.locator("#preview-unknown");
+  const seen = new Set();
+  for (const [name, grade] of [["词汇量", null], ["CEFR 等级", "B2"], ["雅思分数", "7.0"], ["考试词表", "六级"]]) {
+    await bookPage.locator(".standard", { hasText: name }).first().click();
+    if (grade) await bookPage.locator("#grade button", { hasText: new RegExp(`^${grade}$`) }).click();
+    await bookPage.waitForTimeout(500);
+    seen.add(await unknown.textContent());
+    await shot(bookPage, `settings-${seen.size}`);
+  }
+  assert.equal(seen.size, 4);
+  assert.ok(![...seen].some((text) => /iphone|unusable/.test(text)));
+  await bookPage.reload();
+  await bookPage.locator('#grade button[aria-pressed="true"]', { hasText: "六级" }).waitFor();
   await bookPage.setViewportSize({ width: 420, height: 900 });
+  assert.equal(await bookPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await shot(bookPage, "settings-narrow");
+  await bookPage.locator("nav a", { hasText: "生词表" }).click();
   await shot(bookPage, "wordbook-narrow");
   assert.equal(await bookPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 

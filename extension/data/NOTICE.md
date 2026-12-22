@@ -2,8 +2,19 @@
 
 `dict.json` 是经过筛选、合并和重新排名的衍生数据，按 CC BY-SA 4.0 提供：https://creativecommons.org/licenses/by-sa/4.0/
 
-- FrequencyWords，Hermit Dave，CC BY-SA 4.0：https://github.com/hermitdave/FrequencyWords
 - ECDICT，Linwei，MIT：https://github.com/skywind3000/ECDICT
+  （`ecdict.csv`、`lemma.en.txt`）
+- wordfreq 3.1.1，Robyn Speer，数据为 CC BY-SA 4.0：https://github.com/rspeer/wordfreq
+  其中包含 Marc Brysbaert 等人免费提供的 SUBTLEX 词表（http://crr.ugent.be/programs-data/subtitle-frequencies）、
+  OpenSubtitles（http://www.opensubtitles.org/）、Google Books Ngrams（http://books.google.com/ngrams）、
+  Leeds Internet Corpus、Wikipedia 和 ParaCrawl 的数据。
+- The CEFR-J Wordlist Version 1.5. Compiled by Yukio Tono, Tokyo University of Foreign Studies.
+  Retrieved from http://www.cefr-j.org/download.html on 1/20/2020.
+  版权归东京外国语大学投野研究室所有，注明出处后可免费用于研究和商业用途。
+- Octanove Vocabulary Profile C1/C2 (ver 1.0)，Octanove Labs，CC BY-SA 4.0。
+  以上两份取自 https://github.com/openlanguageprofiles/olp-en-cefrj
+- Names Corpus 1.3，Mark Kantrowitz，Bill Ross 增补，仅用于排除人名：
+  https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/names.zip
 
 ## ECDICT 的许可声明
 

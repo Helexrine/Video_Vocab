@@ -1,7 +1,7 @@
 // 查词典，并统一写入生词数据。所有写入都排队执行，多个标签页同时操作不会互相覆盖。
 importScripts("core.js");
 
-const { lookupWord, lookupPhrase, DEFAULT_SETTINGS } = self.VVCore;
+const { lookupWord, lookupPhrase, previewWords, DEFAULT_SETTINGS } = self.VVCore;
 const MAX_CONTEXTS = 5;
 
 let dictPromise = null;
@@ -40,6 +40,10 @@ const handlers = {
 
   async phrase({ text }) {
     return lookupPhrase(await loadDict(), text);
+  },
+
+  async preview({ settings }) {
+    return previewWords(await loadDict(), settings);
   },
 
   addWord({ entry, context }) {
@@ -103,8 +107,8 @@ const handlers = {
     });
   },
 
-  async openBook() {
-    const url = chrome.runtime.getURL("pages/wordbook.html");
+  async openBook({ settings = false } = {}) {
+    const url = chrome.runtime.getURL(`pages/wordbook.html${settings ? "#settings" : ""}`);
     await chrome.tabs.create({ url });
     return true;
   },

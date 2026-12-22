@@ -97,7 +97,7 @@
     }
     // 不抢焦点，点完按钮后空格仍然是播放 / 暂停
     body.addEventListener("mousedown", (e) => {
-      if (!e.target.closest("input")) e.preventDefault();
+      if (!e.target.closest("input, select")) e.preventDefault();
     });
     return { host, body };
   }
@@ -180,7 +180,7 @@
   });
 
   function reselect() {
-    selected = Core.selectOccurrences(occurrences, entries, { level: settings.level, known, book });
+    selected = Core.selectOccurrences(occurrences, entries, { settings, known, book });
     render(true);
   }
 
@@ -232,7 +232,7 @@
     else {
       const text = status !== "ready" ? MESSAGES[status]
         : selected.length ? `这个视频有 ${new Set(selected.map((s) => s.entry.word)).size} 个生词，说到时会出现在这里。`
-          : "按现在的词汇量，这个视频没有生词。可以把下面的数值调低。";
+          : "按现在的词汇量，这个视频没有生词。可以把下面的水平调低。";
       const canRetry = !["ready", "loading", "no-english", "updated"].includes(status);
       content = [h("div", { className: "message", role: "status" }, text,
         canRetry ? h("div", {}, h("button", { className: "btn btn--primary", type: "button", onclick: requestCaptions }, "重试")) : null)];
@@ -246,6 +246,15 @@
     panel.toggle.textContent = settings.enabled ? "开" : "关";
     panel.toggle.classList.toggle("is-on", settings.enabled);
     panel.theme.textContent = settings.theme === "day" ? "夜间" : "日间";
+    panel.standard.value = settings.standard;
+    const { key: settingKey, options } = Core.CONTROLS[settings.standard];
+    panel.level.hidden = panel.levelText.hidden = Boolean(options);
+    panel.grade.hidden = !options;
+    if (options && panel.grade.dataset.standard !== settings.standard) {
+      panel.grade.dataset.standard = settings.standard;
+      panel.grade.replaceChildren(...options.map(([value, text]) => h("option", { value: String(value) }, text)));
+    }
+    if (options) panel.grade.value = String(settings[settingKey]);
     if (!panel.dragging) {
       panel.level.value = settings.level;
       panel.levelText.textContent = settings.level;
@@ -270,8 +279,19 @@
         e.target.blur();
       },
     });
-    panel.foot = h("div", { className: "foot" },
-      h("label", { title: "数值越大，提示的词越少" }, "我的词汇量约", panel.level, panel.levelText));
+    panel.level.setAttribute("aria-label", "我的词汇量");
+    panel.standard = h("select", { title: "按哪种标准判断生词", onchange: (e) => set({ standard: e.target.value }) },
+      ...Object.entries(Core.CONTROLS).map(([value, c]) => h("option", { value }, c.label)));
+    panel.grade = h("select", {
+      title: "我的水平",
+      onchange: (e) => {
+        const { key } = Core.CONTROLS[settings.standard];
+        set({ [key]: key === "ielts" ? Number(e.target.value) : e.target.value });
+      },
+    });
+    panel.foot = h("div", { className: "foot", title: "水平越高，提示的词越少" },
+      "我的", panel.standard, panel.level, panel.levelText, panel.grade,
+      h("button", { className: "sq-btn", type: "button", onclick: () => act({ type: "openBook", settings: true }) }, "设置"));
     panel.frame = h("div", { className: "panel" },
       h("div", { className: "head" },
         h("span", { className: "title" }, "Video Vocab"),
@@ -313,7 +333,7 @@
       const entry = has(entries, norm) ? entries[norm] : null;
       const word = entry ? entry.word : norm;
       const saved = word && has(book, word);
-      const hint = entry && entry.rank > settings.level && !has(known, word);
+      const hint = entry && !entry.quiet && Core.isUnfamiliar(entry, settings) && !has(known, word);
       const span = h("span", { className: `token${saved ? " is-saved" : hint ? " is-hint" : ""}` }, chunk.text);
       span.addEventListener("pointerdown", (e) => {
         if (e.button) return;

@@ -3,18 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>生词表 · Video Vocab</title>
+  <title>Video Vocab</title>
   <link rel="icon" href="../icons/48.png">
   <link rel="stylesheet" href="../src/theme.css">
   <link rel="stylesheet" href="wordbook.css">
 </head>
 <body>
   <header class="topbar">
-    <h1>Video Vocab 生词表</h1>
+    <h1>Video Vocab</h1>
+    <nav><a href="#words">生词表</a><a href="#settings">设置</a></nav>
     <button type="button" class="btn" id="theme"></button>
   </header>
   <main>
-    <section class="panel">
+    <section class="panel" id="view-words">
       <div class="toolbar">
         <input type="search" id="search" placeholder="搜索单词、释义或例句" aria-label="搜索">
         <select id="filter" aria-label="筛选">
@@ -31,16 +32,29 @@
       <div id="rows"></div>
     </section>
 
-    <section class="panel settings">
-      <h2>设置</h2>
-      <label for="level">我的词汇量<small>常用度排在这个数之后的词会提示</small></label>
-      <input type="range" id="level" min="1000" max="15000" step="500"><output for="level"></output>
-      <label for="lead">提前出现（秒）<small>词说出来之前多久显示</small></label>
-      <input type="range" id="lead" min="0" max="5" step="0.5"><output for="lead"></output>
-      <label for="linger">高亮保留（秒）<small>词说完之后继续高亮多久</small></label>
-      <input type="range" id="linger" min="1" max="15" step="1"><output for="linger"></output>
-      <label for="maxItems">侧栏最多几个词</label>
-      <input type="range" id="maxItems" min="3" max="20" step="1"><output for="maxItems"></output>
+    <section class="panel" id="view-settings" hidden>
+      <h2>哪些词算生词</h2>
+      <div class="standards" role="radiogroup" aria-label="判断标准">
+        <label class="standard"><input type="radio" name="standard" value="size"><b>词汇量</b><span>按你大约认识多少个词。只数独立的词，unusable 这类派生词跟着词根走。</span></label>
+        <label class="standard"><input type="radio" name="standard" value="cefr"><b>CEFR 等级</b><span>词表来自 CEFR-J（A1 到 B2）和 Octanove（C1、C2）。没有收录的词按常用程度估计等级。</span></label>
+        <label class="standard"><input type="radio" name="standard" value="ielts"><b>雅思分数</b><span>雅思官方没有按分数划分的词表。这里先按雅思与 CEFR 的对照换算，再按词频细分，只是近似值。</span></label>
+        <label class="standard"><input type="radio" name="standard" value="exam"><b>考试词表</b><span>词表里的词都算认识，低阶考试的也算。超纲但更常见的词不提示。大纲标注来自 ECDICT。</span></label>
+      </div>
+      <div class="grade" id="grade"></div>
+      <div class="preview">
+        <div><h3>刚好算认识，不提示</h3><p id="preview-known" lang="en"></p></div>
+        <div><h3>刚好算生词，会提示</h3><p id="preview-unknown" lang="en"></p></div>
+      </div>
+
+      <h2>显示方式</h2>
+      <div class="sliders">
+        <label for="lead">提前出现（秒）<small>词说出来之前多久显示</small></label>
+        <input type="range" id="lead" min="0" max="5" step="0.5"><output for="lead"></output>
+        <label for="linger">高亮保留（秒）<small>词说完之后继续高亮多久</small></label>
+        <input type="range" id="linger" min="1" max="15" step="1"><output for="linger"></output>
+        <label for="maxItems">侧栏最多几个词</label>
+        <input type="range" id="maxItems" min="3" max="20" step="1"><output for="maxItems"></output>
+      </div>
     </section>
   </main>
   <script src="../src/core.js"></script>
