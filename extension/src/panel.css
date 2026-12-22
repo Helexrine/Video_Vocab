@@ -1,9 +1,10 @@
-:host { all: initial; }
+:host { all: initial; color-scheme: dark; }
+:host([data-theme="day"]) { color-scheme: light; }
 :host([hidden]) { display: none !important; }
 
 /* ---------- 侧栏 ---------- */
 :host([data-role="panel"]) { display: block; font: 14px/1.5 var(--font-ui); color: var(--text-primary); }
-:host([data-place="side"]) { margin: 0 7px 23px 0; }
+:host([data-place="side"]) { margin: 0 7px 23px 0 !important; } /* YouTube 会清掉侧栏第一项的外边距 */
 :host([data-place="overlay"]) { position: absolute; z-index: 60; top: 64px; right: 24px; width: min(290px, 40%); text-align: left; }
 
 .panel { background: var(--bg-surface); border: var(--border-width-strong) solid var(--color-border); box-shadow: var(--shadow-md); }
@@ -14,11 +15,11 @@
 .title { font: 700 16px/1.3 var(--font-heading); margin-right: auto; }
 .panel.is-on .head { border-bottom: var(--border-width) solid var(--color-border); }
 
-.list { height: 344px; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; }
+.list { height: 344px; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: var(--text-muted) var(--bg-surface); }
 .word { flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 7px 9px; background: var(--bg-surface-alt); border: 2px solid var(--color-border); }
 .word .main { flex: 1; min-width: 0; }
-.word .name { font: 700 17px/1.3 var(--font-heading); overflow-wrap: anywhere; }
-.word .phonetic { font: 12px/1.4 var(--font-mono); color: var(--text-muted); margin-left: 6px; }
+.word .name { font: 700 17px/1.3 var(--font-heading); overflow-wrap: anywhere; margin-right: 6px; }
+.word .phonetic { font: 12px/1.4 var(--font-mono); color: var(--text-muted); }
 .word .gloss { color: var(--text-secondary); font-size: 14px; }
 .word .pos { font: 700 11px/1.4 var(--font-mono); color: var(--text-muted); margin-right: 5px; }
 .word.is-active { background: var(--color-accent); }
@@ -51,6 +52,7 @@
   display: flex; justify-content: center; pointer-events: none;
   font: 16px/1.5 var(--font-ui); text-align: left;
 }
+:host([data-role="caption"]) > div { width: 100%; display: flex; justify-content: center; }
 .caption {
   pointer-events: auto; width: min(860px, calc(100% - 48px)); padding: 12px 14px;
   background: var(--bg-surface); color: var(--text-primary);

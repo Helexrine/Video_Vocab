@@ -124,7 +124,7 @@
     const get = (w) => {
       const head = own(dict.forms, w) || w;
       const row = own(dict.words, head);
-      return row ? { word: head, rank: row[0], phonetic: row[1], meaning: row[2] } : null;
+      return row ? { word: head, rank: row[0], phonetic: row[1], meaning: row[2], exam: row[3] === 1 } : null;
     };
     const direct = get(normalised);
     if (direct || !normalised.includes("-")) return direct;
@@ -199,7 +199,8 @@
       .filter(({ entry, proper }) => {
         if (!entry || own(known, entry.word)) return false;
         if (own(book, entry.word)) return true;
-        return !proper && entry.rank > level;
+        // 考试大纲里的词即使总是大写（Instant Gratification Monkey）也不是人名
+        return (!proper || entry.exam) && entry.rank > level;
       });
   }
 

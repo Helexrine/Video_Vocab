@@ -54,6 +54,11 @@ test("人名和缩写不提示，句中小写出现过的词仍提示", () => {
   assert.deepEqual([...new Set(words)], ["epiphany"]);
 });
 
+test("总是大写的普通词汇不会被当成人名", () => {
+  const { words } = analyse([event(0, 5000, "Meet the Instant Gratification Monkey and Nancy Kerrigan.")]);
+  assert.deepEqual(words, ["gratification"]);
+});
+
 test("全大写字幕不会被当成人名", () => {
   const { words } = analyse([event(0, 3000, "FASHIONS ARE EPHEMERAL AND STRANGE.")]);
   assert.ok(words.includes("ephemeral"));

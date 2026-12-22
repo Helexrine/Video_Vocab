@@ -4,7 +4,7 @@
   python tools/build_dict.py <ecdict.csv> <lemma.en.txt> <en_50k.txt> <输出目录>
 
 输出 dict.json：
-  words   {词头: [排名, 音标, 释义]}   排名越大越少见，综合影视字幕和书面语词频
+  words   {词头: [排名, 音标, 释义, 是否考试词汇（可省略）]}   排名越大越少见，综合影视字幕和书面语词频
   forms   {变形: 词头}
   phrases {短语动词: 释义}
 """
@@ -139,7 +139,7 @@ def main(ecdict, lemma_file, freq_file, out_dir):
     base = len(rank)
     rank.update({w: base + i + 1 for i, w in enumerate(extra)})
 
-    words = {w: [n, rows[w]["phonetic"], rows[w]["gloss"]]
+    words = {w: [n, rows[w]["phonetic"], rows[w]["gloss"]] + ([1] if rows[w]["tag"] else [])
              for w, n in rank.items() if w in rows and rows[w]["gloss"]}
     forms = {}
     for form in set(form_to_lemma) | set(counts):
