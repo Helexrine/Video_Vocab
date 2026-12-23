@@ -2,6 +2,7 @@
   "use strict";
 
   const Core = globalThis.VVCore;
+  const Dicts = globalThis.VVDicts;
   const $ = (id) => document.getElementById(id);
   const SETTING_IDS = ["lead", "linger", "maxItems"];
 
@@ -158,6 +159,70 @@
     }
   }
 
+  // ---------- 词典：拖动排序、启用、默认展开 ----------
+
+  let dragged = null;
+
+  function renderDicts() {
+    if (dragged) return;
+    const list = Dicts.dictList(settings.dicts);
+    const focused = document.activeElement?.dataset.key;
+    $("dicts").replaceChildren(...list.map((dict, index) => dictRow(list, dict, index)));
+    if (focused) $("dicts").querySelector(`[data-key="${focused}"]`)?.focus(); // 重建后焦点留在原处
+  }
+
+  function dictRow(list, dict, index) {
+    const { name } = Dicts.DICTS[dict.id];
+    const change = (changes) => save({ dicts: list.map((d) => (d === dict ? { ...d, ...changes } : d)) });
+    const handle = h("button", { type: "button", className: "handle", title: "拖动排序，也可以按上下方向键" }, "⠿");
+    handle.dataset.key = `${dict.id}-handle`;
+    handle.setAttribute("aria-label", `移动${name}，现在排第 ${index + 1}`);
+    handle.addEventListener("keydown", (e) => {
+      const to = index + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] || 0);
+      if (to === index || !list[to]) return;
+      e.preventDefault();
+      const next = list.filter((d) => d !== dict);
+      next.splice(to, 0, dict);
+      save({ dicts: next });
+    });
+    const check = (key, text, disabled) => {
+      const input = h("input", { type: "checkbox", checked: dict[key], disabled });
+      input.dataset.key = `${dict.id}-${key}`;
+      input.addEventListener("change", () => change({ [key]: input.checked }));
+      return h("label", { className: "check" }, input, ` ${text}`);
+    };
+    const li = h("li", { className: dict.enabled ? "" : "is-off" },
+      handle, h("b", {}, name), check("enabled", "启用", false), check("open", "默认展开", !dict.enabled));
+    li.dataset.id = dict.id;
+    // 用指针事件而不是 HTML 拖放，触屏也能用
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      handle.setPointerCapture(e.pointerId);
+      dragged = li;
+      li.classList.add("is-dragging");
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (dragged !== li) return;
+      // 只移动旁边的行：移动正在拖的这一行会让浏览器中断拖动
+      const middle = (el) => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; };
+      const { previousElementSibling: above, nextElementSibling: below } = li;
+      if (above && e.clientY < middle(above)) li.after(above);
+      else if (below && e.clientY > middle(below)) li.before(below);
+    });
+    const finish = (e) => {
+      if (dragged !== li) return;
+      dragged = null;
+      const order = [...$("dicts").children].map((x) => x.dataset.id);
+      li.classList.remove("is-dragging");
+      if (e.type === "pointercancel" || order.every((id, i) => id === list[i].id)) renderDicts();
+      else save({ dicts: order.map((id) => list.find((d) => d.id === id)) });
+    };
+    handle.addEventListener("pointerup", finish);
+    handle.addEventListener("pointercancel", finish);
+    handle.addEventListener("lostpointercapture", finish);
+    return li;
+  }
+
   let previewKey = "";
   async function preview(forSettings) {
     const key = JSON.stringify(["standard", "level", "cefr", "ielts", "exam"].map((k) => forSettings[k]));
@@ -186,6 +251,8 @@
     document.querySelector(`input[name="standard"][value="${settings.standard}"]`).checked = true;
     renderGrade();
     renderView();
+    renderDicts();
+    $("pauseOnExpand").checked = settings.pauseOnExpand;
     for (const id of SETTING_IDS) {
       if (document.activeElement === $(id)) continue;
       $(id).value = settings[id];
@@ -226,6 +293,7 @@
   for (const radio of document.querySelectorAll('input[name="standard"]')) {
     radio.addEventListener("change", () => save({ standard: radio.value }));
   }
+  $("pauseOnExpand").addEventListener("change", (e) => save({ pauseOnExpand: e.target.checked }));
   window.addEventListener("hashchange", renderView);
   for (const id of SETTING_IDS) {
     $(id).addEventListener("input", () => { $(id).nextElementSibling.textContent = $(id).value; });

@@ -5,7 +5,11 @@
   const Core = globalThis.VVCore;
   const REQUEST = "video-vocab:request";
   const RESPONSE = "video-vocab:response";
+  const Dicts = globalThis.VVDicts;
   const OVERLAY_ITEMS = 4;
+  const WORD_HEIGHT = 69; // 一个词连同间距的大致高度
+  const PANEL_HEIGHT = { min: 140, max: 1200 };
+  const EXAMPLES = 2; // 每个义项最多显示几条例句
 
   const MESSAGES = {
     loading: "正在读取字幕。有广告时会等广告结束。",
@@ -33,6 +37,8 @@
   let pausedAt = null;
   let detail = null; // 暂停字幕下方显示的词
   let drag = null;
+  let expanded = null; // 展开词典的词：{ item, element, resume }，resume 表示收起后要继续播放
+  const dictPages = new Map(); // 本页读过的词条，避免重复请求
   let panelKey = "";
   let captionKey = "";
 
@@ -97,7 +103,7 @@
     }
     // 不抢焦点，点完按钮后空格仍然是播放 / 暂停
     body.addEventListener("mousedown", (e) => {
-      if (!e.target.closest("input, select")) e.preventDefault();
+      if (!e.target.closest("input, select, .dict-body")) e.preventDefault();
     });
     return { host, body };
   }
@@ -141,6 +147,7 @@
     captionIndex = -1;
     pausedAt = null;
     detail = null;
+    expanded = null;
     document.dispatchEvent(new CustomEvent(REQUEST, { detail: JSON.stringify({ videoId }) }));
     render(true);
   }
@@ -180,6 +187,7 @@
   });
 
   function reselect() {
+    if (expanded && (!settings.enabled || has(known, expanded.item.entry.word))) collapse();
     selected = Core.selectOccurrences(occurrences, entries, { settings, known, book });
     render(true);
   }
@@ -190,11 +198,124 @@
     return { sentence: sentence.text, title: videoTitle(), videoId, time };
   }
 
+  // ---------- 词典 ----------
+
+  function collapse() {
+    const { resume } = expanded;
+    expanded = null;
+    if (resume && video()?.paused) video().play();
+  }
+
+  function toggleWord(item) {
+    const same = expanded?.item.entry.word === item.entry.word;
+    if (same) collapse();
+    else {
+      const v = video();
+      let resume = Boolean(expanded?.resume);
+      if (settings.pauseOnExpand && v && !v.paused) {
+        v.pause();
+        resume = true;
+      }
+      expanded = { item, resume, element: dictsView(item.entry.word) };
+    }
+    render(true);
+    reveal();
+  }
+
+  /** 把展开的词滚到列表顶部，尽量多露出词典内容。 */
+  function reveal() {
+    const card = panel.list.querySelector(".is-open");
+    if (card) panel.list.scrollTop += card.getBoundingClientRect().top - panel.list.getBoundingClientRect().top - 10;
+  }
+
+  function readDict(id, word) {
+    const key = `${id}|${word}`;
+    if (!dictPages.has(key)) {
+      const reading = send({ type: "dictPage", id, word }).then((page) => {
+        if (page.missing) return { note: "这本词典没有收录这个词。" };
+        if (page.blocked) return { note: "词典网站拒绝了读取，请点“原网页”查看。", retry: true };
+        const sections = Dicts.parsePage(id, page.html);
+        return sections.length ? { sections } : { note: "没能从网页里读出词条，可能是网页改版了，请点“原网页”查看。", retry: true };
+      }).catch(() => ({ note: "读取失败，请检查网络后重试。", retry: true }));
+      dictPages.set(key, reading);
+      reading.then((result) => result.retry && dictPages.delete(key));
+    }
+    return dictPages.get(key);
+  }
+
+  function senseView(s) {
+    return h("li", {},
+      s.level ? h("span", { className: "level" }, s.level) : null,
+      s.label ? h("b", { className: "label" }, s.label) : null,
+      s.grammar ? h("span", { className: "grammar" }, s.grammar) : null,
+      s.translation ? h("div", { className: "translation" }, s.translation) : null,
+      s.definition ? h("div", { className: "definition", lang: "en" }, s.definition) : null,
+      ...s.examples.slice(0, EXAMPLES).map((e) => h("div", { className: "example" },
+        h("span", { lang: "en" }, e.text), e.translation ? h("div", {}, e.translation) : null)));
+  }
+
+  function sectionView(section, word) {
+    const title = section.title.toLowerCase() === word.toLowerCase() ? "" : section.title;
+    return h("div", { className: "section" },
+      h("div", { className: "section-head" },
+        title ? h("b", { lang: "en" }, title) : null,
+        section.pos ? h("span", { className: "pos" }, section.pos) : null,
+        ...section.phonetics.map((p) => h("span", { className: "phonetic" }, `${p.region.toUpperCase()} /${p.text}/`.trim()))),
+      h("ol", {}, ...section.senses.map(senseView)));
+  }
+
+  function dictView({ id, open }, word) {
+    const { name, url } = Dicts.DICTS[id];
+    const body = h("div", { className: "dict-body", hidden: true });
+    const toggle = h("button", { className: "dict-toggle", type: "button", onclick: () => show(body.hidden) },
+      h("span", { className: "tri" }), name);
+    let loaded = false;
+    async function load() {
+      loaded = true;
+      body.replaceChildren(h("div", { className: "note", role: "status" }, "正在读取…"));
+      const { sections, note, retry } = await readDict(id, word);
+      if (sections) {
+        body.replaceChildren(...sections.map((s) => sectionView(s, word)));
+        // 读到内容后列表才够长，第一次读完再滚一次；之后不再打扰用户
+        if (expanded && !expanded.revealed && expanded.element.contains(body)) {
+          expanded.revealed = true;
+          reveal();
+        }
+      } else {
+        body.replaceChildren(h("div", { className: "note", role: "status" }, note,
+          retry ? h("button", { className: "sq-btn", type: "button", onclick: load }, "重试") : null));
+      }
+    }
+    function show(visible) {
+      body.hidden = !visible;
+      toggle.setAttribute("aria-expanded", visible);
+      if (visible && !loaded) load();
+    }
+    show(open);
+    return h("div", { className: "dict" },
+      h("div", { className: "dict-head" }, toggle,
+        h("a", { href: url(word), target: "_blank", rel: "noreferrer", title: `在${name}网站查看` }, "原网页 ↗")),
+      body);
+  }
+
+  function dictsView(word) {
+    const list = Dicts.dictList(settings.dicts).filter((d) => d.enabled);
+    return h("div", { className: "dicts" }, ...(list.length ? list.map((d) => dictView(d, word))
+      : [h("div", { className: "note" }, "没有启用词典，可以在设置里打开。")]));
+  }
+
+  // ---------- 词语卡片 ----------
+
   function wordCard({ item, active }) {
     const { entry } = item;
     const saved = has(book, entry.word);
     const gloss = Core.shortGloss(saved ? book[entry.word].meaning : entry.meaning);
-    return h("div", { className: `word${active ? " is-active" : ""}` },
+    const open = expanded?.item.entry.word === entry.word;
+    return h("div", { className: `word${active ? " is-active" : ""}${open ? " is-open" : ""}` },
+      h("button", {
+        className: "tri-btn", type: "button", "aria-expanded": String(open), "aria-label": `${entry.word} 的词典解释`,
+        title: open ? "收起词典" : "展开词典", onclick: () => toggleWord(item),
+      }, h("span", { className: "tri" })),
       h("div", { className: "main" },
         h("span", { className: "name" }, entry.word),
         entry.phonetic ? h("span", { className: "phonetic" }, `/${entry.phonetic}/`) : null,
@@ -210,7 +331,14 @@
       h("button", {
         className: "sq-btn", type: "button", title: saved ? "我认识了：移出生词表，以后不再提示" : "我认识，以后不再提示",
         onclick: () => act({ type: "setKnown", word: entry.word, known: true }),
-      }, "认识"));
+      }, "认识"),
+      open ? expanded.element : null);
+  }
+
+  /** 展开的词一直留在侧栏，不会被新词顶掉。 */
+  function withExpanded(visible) {
+    if (!expanded || visible.some((x) => x.item.entry.word === expanded.item.entry.word)) return visible;
+    return [...visible, { item: expanded.item, active: false }];
   }
 
   function renderPanel(force) {
@@ -219,8 +347,10 @@
     const ad = adShowing();
     let visible = [];
     if (settings.enabled && status === "ready" && v && !ad) {
-      visible = Core.visibleAt(selected, v.currentTime, settings);
+      const maxItems = overlay ? settings.maxItems : Math.max(settings.maxItems, Math.floor(settings.panelHeight / WORD_HEIGHT));
+      visible = Core.visibleAt(selected, v.currentTime, { ...settings, maxItems });
       if (overlay) visible = visible.filter((x) => x.active).slice(0, OVERLAY_ITEMS);
+      visible = withExpanded(visible);
     }
     const key = JSON.stringify([overlay, ad, visible.map((x) => [x.item.start, x.item.entry.word, x.active])]);
     if (!force && key === panelKey) return;
@@ -242,7 +372,15 @@
     if (!panel.list) buildPanel();
     panel.frame.classList.toggle("is-on", settings.enabled);
     panel.list.hidden = panel.foot.hidden = !settings.enabled;
+    if (!panel.resizing) panel.list.style.setProperty("--list-height", `${settings.panelHeight}px`);
+    panel.grip.hidden = !settings.enabled;
+    // 上方插入新词时，正在看的词典内容留在原来的位置
+    const top = () => panel.list.querySelector(".is-open")?.getBoundingClientRect().top;
+    const before = top();
+    const scrolled = panel.list.scrollTop;
     panel.list.replaceChildren(...content);
+    panel.list.scrollTop = scrolled;
+    if (before !== undefined && top() !== undefined) panel.list.scrollTop += top() - before;
     panel.toggle.textContent = settings.enabled ? "开" : "关";
     panel.toggle.classList.toggle("is-on", settings.enabled);
     panel.theme.textContent = settings.theme === "day" ? "夜间" : "日间";
@@ -297,8 +435,52 @@
         h("span", { className: "title" }, "Video Vocab"),
         h("button", { className: "sq-btn", type: "button", onclick: () => act({ type: "openBook" }) }, "生词表"),
         panel.theme, panel.toggle),
-      panel.list, panel.foot);
+      panel.list, panel.foot, buildGrip());
     panel.body.append(panel.frame);
+  }
+
+  /** 侧栏底边，上下拖动调整高度，也可以用方向键。 */
+  function buildGrip() {
+    const clamp = (height) => Math.round(Math.min(PANEL_HEIGHT.max, Math.max(PANEL_HEIGHT.min, height)));
+    const save = (panelHeight) => act({ type: "setSettings", settings: { panelHeight } });
+    let start = null;
+    let height = 0;
+    const finish = (e) => {
+      if (!start) return;
+      start = null;
+      panel.grip.classList.remove("is-dragging");
+      if (e.type === "pointercancel") height = settings.panelHeight;
+      panel.list.style.setProperty("--list-height", `${height}px`);
+      // 存好之后才交还给 render，否则会先闪回旧高度
+      save(height).finally(() => { panel.resizing = false; });
+    };
+    panel.grip = h("div", {
+      className: "grip", role: "separator", tabIndex: 0, title: "上下拖动调整侧栏高度",
+      "aria-orientation": "horizontal", "aria-label": "侧栏高度",
+      onpointerdown: (e) => {
+        if (e.button) return;
+        panel.grip.setPointerCapture(e.pointerId);
+        panel.grip.classList.add("is-dragging");
+        panel.resizing = true;
+        height = settings.panelHeight;
+        start = { y: e.pageY, height };
+      },
+      onpointermove: (e) => {
+        if (!start) return;
+        height = clamp(start.height + e.pageY - start.y);
+        panel.list.style.setProperty("--list-height", `${height}px`);
+      },
+      onpointerup: finish,
+      onpointercancel: finish,
+      onkeydown: (e) => {
+        const step = { ArrowUp: -WORD_HEIGHT, ArrowDown: WORD_HEIGHT }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        e.stopPropagation(); // YouTube 用上下键调音量
+        save(clamp(settings.panelHeight + step));
+      },
+    });
+    return panel.grip;
   }
 
   // ---------- 暂停字幕 ----------
@@ -440,8 +622,18 @@
     if (!videoId) return;
     renderPanel(force);
     renderCaption(force);
+    fitOverlay();
     document.documentElement.classList.toggle("video-vocab-hide-captions",
       settings.enabled && (status === "ready" || status === "loading"));
+  }
+
+  /** 叠在画面上时，词语列表最低到暂停字幕或播放控制条的上方。 */
+  function fitOverlay() {
+    if (panel.host.dataset.place !== "overlay" || panel.host.hidden) return;
+    const bottom = caption.host.hidden ? player().getBoundingClientRect().bottom - 76
+      : caption.body.getBoundingClientRect().top;
+    const height = Math.max(120, Math.round(bottom - panel.list.getBoundingClientRect().top - 14));
+    panel.list.style.setProperty("--overlay-height", `${height}px`);
   }
 
   function teardown() {
@@ -468,7 +660,11 @@
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    if (changes.settings) settings = { ...Core.DEFAULT_SETTINGS, ...changes.settings.newValue };
+    if (changes.settings) {
+      const dicts = JSON.stringify(settings.dicts);
+      settings = { ...Core.DEFAULT_SETTINGS, ...changes.settings.newValue };
+      if (expanded && JSON.stringify(settings.dicts) !== dicts) expanded.element = dictsView(expanded.item.entry.word);
+    }
     if (changes.book) book = changes.book.newValue || {};
     if (changes.known) known = changes.known.newValue || {};
     applyTheme();
@@ -484,6 +680,9 @@
     for (const type of ["pause", "play", "seeked"]) {
       document.addEventListener(type, () => render(), true); // 媒体事件不冒泡，用捕获
     }
+    document.addEventListener("play", (e) => {
+      if (expanded && e.target === video()) expanded.resume = false; // 用户自己继续播放了，之后不再替他控制
+    }, true);
     document.addEventListener("yt-navigate-finish", tick);
     document.addEventListener("fullscreenchange", tick);
     setInterval(tick, 200);
