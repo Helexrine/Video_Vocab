@@ -1,5 +1,5 @@
 // 查词典，并统一写入生词数据。所有写入都排队执行，多个标签页同时操作不会互相覆盖。
-importScripts("core.js");
+importScripts("core.js", "dicts.js");
 
 const { lookupWord, lookupPhrase, previewWords, DEFAULT_SETTINGS } = self.VVCore;
 const MAX_CONTEXTS = 5;
@@ -40,6 +40,11 @@ const handlers = {
 
   async phrase({ text }) {
     return lookupPhrase(await loadDict(), text);
+  },
+
+  // 网址由词典 id 和单词拼出，页面不能让扩展去读任意地址
+  dictPage({ id, word }) {
+    return self.VVDicts.fetchPage(id, String(word));
   },
 
   async preview({ settings }) {

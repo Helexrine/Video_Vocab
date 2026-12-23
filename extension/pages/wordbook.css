@@ -52,6 +52,18 @@ nav a[aria-current] { background: var(--color-accent); color: var(--text-on-acce
 h3 { margin: 0 0 6px; font: 700 13px/1.5 var(--font-ui); color: var(--text-secondary); }
 .preview p { margin: 0; min-height: 5.4em; font: 17px/1.8 var(--font-heading); }
 
+.hint { margin: 8px 0 14px; font-size: 13px; color: var(--text-secondary); }
+.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.check input { margin: 0; }
+.dicts { margin: 0 0 14px; padding: 0; list-style: none; display: grid; gap: 8px; }
+.dicts li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 14px 8px 6px; background: var(--bg-surface-alt); border: 2px solid var(--color-border); }
+.dicts b { flex: 1; min-width: 90px; }
+.dicts .is-off b, .check:has(:disabled) { opacity: 0.55; }
+.dicts .is-dragging { background: var(--bg-select-selected); outline: 3px solid var(--color-accent); outline-offset: -3px; }
+.handle { padding: 4px 8px; font-size: 18px; line-height: 1; color: var(--text-secondary); background: none; border: 0; cursor: grab; touch-action: none; }
+.is-dragging .handle { cursor: grabbing; }
+#view-settings > .check { margin-bottom: 32px; }
+
 .sliders { display: grid; grid-template-columns: minmax(180px, 280px) minmax(120px, 1fr) 52px; gap: 14px 16px; align-items: center; margin-top: 14px; }
 .sliders small { display: block; font-size: 12px; color: var(--text-secondary); }
 .sliders output { font: 700 13px/1 var(--font-mono); text-align: right; }

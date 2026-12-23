@@ -55,6 +55,22 @@ p.setOption=(m,k,t)=>{track=t;window.log.push(t.languageCode||'off');if(t.langua
 q('advert');setTimeout(()=>p.classList.remove('ad-showing'),1500);
 </script></body></html>`;
 
+// 模拟词典页：标签结构照真站，内容是自拟的
+const cambridge = (word, zh) => `<html><body><script>window.bad=1</script><div class="pr dictionary"><div class="pr entry-body__el">
+<div class="pos-header dpos-h"><div class="di-title"><span class="hw">${word}</span></div><div class="posgram"><span class="pos">adjective</span></div>
+<span class="uk"><span class="pron">/<span class="ipa">test.uk</span>/</span></span><span class="us"><span class="pron">/<span class="ipa">test.us</span>/</span></span></div>
+<div class="pos-body">${[1, 2, 3, 4, 5, 6].map((n) => `<div class="pr dsense"><h3><span class="guideword">(<span>GUIDE${n}</span>)</span></h3><div class="def-block">
+<div class="ddef_h"><span class="def-info"><span class="epp-xref">C1</span></span><div class="def">sense ${n} of <a>${word}</a> , made up :</div></div>
+<div class="def-body">${zh ? '<span class="trans">自拟释义</span>' : ""}${[1, 2, 3].map((k) => `<div class="examp"><span class="eg">Example ${k}.</span>${zh ? '<span class="trans">自拟例句</span>' : ""}</div>`).join("")}</div></div></div>`).join("")}</div>
+</div></div><div class="pr dictionary"><div class="entry-body__el"><div class="def-block"><div class="def">other dictionary</div></div></div></div></body></html>`;
+const collins = (word) => `<html><body><div class="dictionary Cob_Adv_Brit dictentry"><div class="cB cB-def"><h2 class="h2_entry">${word}</h2>
+<div class="mini_h2">(<span class="pron">test</span>)</div><div class="content definitions">
+<div class="hom"><span class="gramGrp"><span class="pos">adjective</span><a class="Symbollbcefrb">B2</a></span><div class="sense"><div class="def">Made-up meaning of ${word}.</div>
+<div class="cit type-example"><span class="quote">Made-up quote.</span></div></div>
+<div class="re sense type-drv"><span class="form"><span class="orth">${word}ly</span><span class="gramGrp"><span class="pos">adverb</span></span></span><div class="cit type-example"><span class="quote">Derived quote.</span></div></div></div>
+<div class="hom"><div class="sense inline"><span class="xr">See other</span></div></div></div></div></div>
+<div class="dictionary Collins_Eng_Dict dictentry"><div class="hom"><div class="sense"><div class="def">second dictionary</div></div></div></div></body></html>`;
+
 (async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "video-vocab-"));
   const context = await chromium.launchPersistentContext(profile, {
@@ -63,10 +79,22 @@ q('advert');setTimeout(()=>p.classList.remove('ad-showing'),1500);
   });
   const wav = silentWav(40);
   const requests = [];
+  const lookups = [];
+  let collinsBlocked = true;
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.protocol === "chrome-extension:") return route.continue();
-    if (url.pathname === "/watch") return route.fulfill({ contentType: "text/html", body: PAGE });
+    if (url.hostname === "dictionary.cambridge.org") {
+      lookups.push(url.pathname);
+      return route.fulfill({ contentType: "text/html; charset=utf-8", body: cambridge(url.pathname.split("/").pop(), url.pathname.includes("chinese")) });
+    }
+    if (url.hostname === "www.collinsdictionary.com") {
+      lookups.push(url.pathname);
+      return collinsBlocked ? route.fulfill({ status: 403, body: "" })
+        : route.fulfill({ contentType: "text/html; charset=utf-8", body: collins(url.pathname.split("/").pop()) });
+    }
+    // 真站要求 Trusted Types，解析词典网页不能违反
+    if (url.pathname === "/watch") return route.fulfill({ contentType: "text/html", body: PAGE, headers: { "content-security-policy": "require-trusted-types-for 'script'" } });
     if (url.pathname === "/silent.wav") return route.fulfill({ contentType: "audio/wav", body: wav, headers: { "accept-ranges": "bytes" } });
     if (url.pathname === "/api/timedtext") {
       requests.push(url);
@@ -111,6 +139,73 @@ q('advert');setTimeout(()=>p.classList.remove('ad-showing'),1500);
   await page.locator("#video-vocab-panel .word", { hasText: "serendipity" }).getByRole("button", { name: "认识" }).click();
   await page.waitForFunction(() => !document.querySelector("#video-vocab-panel").shadowRoot.textContent.includes("serendipity"));
 
+  // 词典展开：暂停视频，默认只读剑桥英汉，收起后继续播放
+  const card = (word) => page.locator("#video-vocab-panel .word", { has: page.locator(".name", { hasText: new RegExp(`^${word}$`) }) });
+  const paused = () => page.evaluate(() => document.querySelector("video").paused);
+  const play = () => page.evaluate(() => { const v = document.querySelector("video"); v.muted = true; return v.play(); });
+  const dict = (name) => page.locator("#video-vocab-panel .dict", { has: page.locator(".dict-toggle", { hasText: name }) });
+  assert.deepEqual(lookups, []);
+  await play();
+  await card("ephemeral").locator(".tri-btn").click();
+  await dict("剑桥英汉").locator(".section").waitFor();
+  assert.equal(await paused(), true);
+  assert.deepEqual(lookups, ["/dictionary/english-chinese-simplified/ephemeral"]);
+  assert.deepEqual(await page.locator("#video-vocab-panel .dict-toggle").allTextContents(), ["剑桥英汉", "剑桥英英", "柯林斯"]);
+  assert.equal(await dict("剑桥英汉").locator("a").getAttribute("href"), "https://dictionary.cambridge.org/dictionary/english-chinese-simplified/ephemeral");
+  const first = dict("剑桥英汉").locator("li").first();
+  assert.equal(await first.locator(".definition").textContent(), "sense 1 of ephemeral, made up");
+  assert.equal(await first.locator(".translation").textContent(), "自拟释义");
+  assert.equal(await first.locator(".label").textContent(), "GUIDE1");
+  assert.equal(await first.locator(".example").count(), 2);
+  assert.ok(!(await dict("剑桥英汉").textContent()).includes("other dictionary"));
+  const cardTop = await card("ephemeral").boundingBox();
+  const listTop = await page.locator("#video-vocab-panel .list").boundingBox();
+  assert.ok(Math.abs(cardTop.y - listTop.y - 10) < 2); // 自动滚到顶部
+  await shot(page, "dict-side");
+  // 读不了时给出说明和重试，恢复后能读到
+  await dict("柯林斯").locator(".dict-toggle").click();
+  await dict("柯林斯").locator(".note", { hasText: "拒绝了读取" }).waitFor();
+  collinsBlocked = false;
+  await dict("柯林斯").getByRole("button", { name: "重试" }).click();
+  await dict("柯林斯").locator(".section").waitFor();
+  assert.equal(await dict("柯林斯").locator("li").count(), 2);
+  assert.match(await dict("柯林斯").textContent(), /B2adjectiveMade-up meaning of ephemeral\..*ephemerallyadverb/);
+  // 展开的词不会被时间推进顶掉，滚动位置也不变
+  await seek(35);
+  const list = page.locator("#video-vocab-panel .list");
+  await list.evaluate((el) => { el.scrollTop = 300; });
+  await seek(3);
+  assert.deepEqual(await words(), ["ephemeral"]);
+  await seek(17.5);
+  await dict("剑桥英汉").locator(".section").waitFor();
+  await list.evaluate((el) => { el.scrollTop = 0; });
+  await card("ephemeral").locator(".tri-btn").click();
+  assert.equal(await paused(), false);
+  assert.equal(await page.locator("#video-vocab-panel .dicts").count(), 0);
+  // 再次展开用读过的内容；本来就暂停的，收起后不会自己播放
+  await page.evaluate(() => document.querySelector("video").pause());
+  await seek(17.5);
+  await card("ephemeral").locator(".tri-btn").click();
+  await dict("剑桥英汉").locator(".section").waitFor();
+  assert.equal(lookups.filter((p) => p.includes("chinese")).length, 1);
+  await card("ephemeral").locator(".tri-btn").click();
+  assert.equal(await paused(), true);
+
+  // 拖动底边调整高度，存下来
+  const height = () => list.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  assert.equal(await height(), 344);
+  const grip = await page.locator("#video-vocab-panel .grip").boundingBox();
+  await page.mouse.move(grip.x + 100, grip.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 100, grip.y + 156, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  assert.equal(await height(), 494);
+  await page.locator("#video-vocab-panel .grip").focus();
+  await page.keyboard.press("ArrowUp");
+  await page.waitForTimeout(400);
+  assert.equal(await height(), 425);
+
   // 暂停字幕：播放时没有，暂停时出现，点词和拖选短语
   await page.evaluate(() => { const v = document.querySelector("video"); v.muted = true; return v.play(); });
   await page.waitForTimeout(500);
@@ -142,6 +237,14 @@ q('advert');setTimeout(()=>p.classList.remove('ad-showing'),1500);
   await page.locator('#video-vocab-panel[data-place="overlay"]').waitFor();
   assert.ok(!(await words()).includes("ephemeral"));
   await shot(page, "theater");
+  await card("procrastinate").hover();
+  await card("procrastinate").locator(".tri-btn").click();
+  await dict("剑桥英汉").locator(".section").waitFor();
+  await page.waitForTimeout(300);
+  const box = await list.boundingBox();
+  assert.ok(box.y + box.height <= (await caption.boundingBox()).y); // 不和暂停字幕重叠
+  await shot(page, "theater-dict");
+  await card("procrastinate").locator(".tri-btn").click();
   await page.evaluate(() => document.querySelector("ytd-watch-flexy").removeAttribute("theater"));
   await page.locator('#video-vocab-panel[data-place="side"]').waitFor();
 
@@ -221,7 +324,47 @@ q('advert');setTimeout(()=>p.classList.remove('ad-showing'),1500);
   }
   assert.equal(seen.size, 4);
   assert.ok(![...seen].some((text) => /iphone|unusable/.test(text)));
+  // 词典设置：停用、默认展开、拖动排序、键盘排序
+  const dictRow = (name) => bookPage.locator("#dicts li", { hasText: name });
+  const order = () => bookPage.locator("#dicts b").allTextContents();
+  await dictRow("剑桥英汉").getByLabel("启用").uncheck();
+  await bookPage.locator("#dicts li.is-off", { hasText: "剑桥英汉" }).waitFor();
+  assert.equal(await dictRow("剑桥英汉").getByLabel("默认展开").isDisabled(), true);
+  await dictRow("柯林斯").getByLabel("默认展开").check();
+  await dictRow("柯林斯").locator(".handle").scrollIntoViewIfNeeded();
+  const grab = await dictRow("柯林斯").locator(".handle").boundingBox();
+  const target = await dictRow("剑桥英汉").locator(".handle").boundingBox();
+  await bookPage.mouse.move(grab.x + 8, grab.y + 8);
+  await bookPage.mouse.down();
+  await bookPage.mouse.move(target.x + 8, target.y - 4, { steps: 12 });
+  await bookPage.mouse.up();
+  await bookPage.waitForTimeout(300);
+  assert.deepEqual(await order(), ["柯林斯", "剑桥英汉", "剑桥英英"]);
+  await dictRow("剑桥英英").locator(".handle").focus();
+  await bookPage.keyboard.press("ArrowUp");
+  await bookPage.waitForTimeout(300);
+  assert.deepEqual(await order(), ["柯林斯", "剑桥英英", "剑桥英汉"]);
+  await bookPage.locator("#pauseOnExpand").uncheck();
+  await bookPage.waitForTimeout(300);
+  await bookPage.locator("#dicts").scrollIntoViewIfNeeded();
+  await shot(bookPage, "settings-dicts");
+  // 侧栏按新设置显示，展开时不再暂停
+  await page.evaluate(() => { history.pushState({}, "", "/watch?v=demo1"); document.dispatchEvent(new Event("yt-navigate-finish")); });
+  await page.locator("#video-vocab-panel .foot select").first().selectOption("size");
+  await page.locator("#video-vocab-panel .message", { hasText: "个生词" }).waitFor();
+  await seek(7.5);
+  await play();
+  await card("ephemeral").locator(".tri-btn").click();
+  await dict("柯林斯").locator(".section").waitFor();
+  assert.deepEqual(await page.locator("#video-vocab-panel .dict-toggle").allTextContents(), ["柯林斯", "剑桥英英"]);
+  assert.equal(await paused(), false);
+  await seek(35);
+  assert.ok((await words()).includes("ephemeral"));
+  await page.evaluate(() => document.querySelector("video").pause());
+  await bookPage.locator(".standard", { hasText: "考试词表" }).first().click();
+  await bookPage.waitForTimeout(300);
   await bookPage.reload();
+  assert.deepEqual(await order().then(async (o) => (o.length ? o : (await bookPage.locator("#dicts li").first().waitFor(), order()))), ["柯林斯", "剑桥英英", "剑桥英汉"]);
   await bookPage.locator('#grade button[aria-pressed="true"]', { hasText: "六级" }).waitFor();
   await bookPage.setViewportSize({ width: 420, height: 900 });
   assert.equal(await bookPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
