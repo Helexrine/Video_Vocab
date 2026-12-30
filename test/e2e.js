@@ -33,12 +33,14 @@ const JSON3 = JSON.stringify({ events: CUES.map(([s, d, t]) => ({ tStartMs: s * 
 
 const PAGE = `<!DOCTYPE html><html dark><head><title>Workshop talk - YouTube</title><style>
 html{font-size:10px}body{margin:0;background:#0f0f0f;color:#fff;font-family:Arial}
-ytd-watch-flexy{display:flex;gap:24px;padding:24px}#primary{flex:1}#secondary{width:380px}
+ytd-watch-flexy{display:flex;gap:24px;padding:24px}#primary{flex:1;min-width:0}#secondary{width:380px}
 #movie_player{position:relative;aspect-ratio:16/9;background:linear-gradient(160deg,#52606d,#1f2933)}
-video{width:100%;height:100%}.bar{position:absolute;bottom:0;left:0;right:0;height:59px;background:#0008}
+video{position:absolute;width:100%;height:100%}.bar{position:absolute;bottom:0;left:0;right:0;height:59px;background:#0008}
 .rel{height:90px;background:#222;margin-bottom:8px}
+[fullscreen]{display:block;padding:0}[fullscreen] :is(#primary,#secondary){display:none}
+[fullscreen] #full-bleed-container{height:100vh}[fullscreen] #movie_player{height:100%;aspect-ratio:auto}
 [theater]{display:block}[theater] #secondary{width:380px;margin-left:auto}
-</style></head><body><ytd-watch-flexy><div id="primary"><div id="movie_player" class="html5-video-player ad-showing">
+</style></head><body><ytd-watch-flexy><div id="full-bleed-container"></div><div id="primary"><div id="movie_player" class="html5-video-player ad-showing">
 <video src="/silent.wav"></video><div class="ytp-caption-window-container">native</div><div class="bar"></div></div>
 <ytd-watch-metadata><h1>Workshop talk [part 1]</h1></ytd-watch-metadata></div>
 <div id="secondary"><div id="secondary-inner"><div class="rel"></div><div class="rel"></div><div class="rel"></div></div></div></ytd-watch-flexy>
@@ -52,6 +54,13 @@ p.getPlayerResponse=()=>({videoDetails:{videoId:vid()},captions:{playerCaptionsT
  {baseUrl:'/api/timedtext?v='+vid()+'&sig=asr&lang=en&kind=asr',languageCode:'en',kind:'asr'},{baseUrl:'/api/timedtext?v='+vid()+'&sig=manual&lang=en',languageCode:'en'}]}}});
 p.isSubtitlesOn=()=>!!track.languageCode;p.loadModule=()=>{};p.getOption=()=>track;
 p.setOption=(m,k,t)=>{track=t;window.log.push(t.languageCode||'off');if(t.languageCode)q(vid())};
+// 和真站一样：全屏的是整个网页，播放器移到通栏容器；画面尺寸写死在 style 里，只在 resize 时重算
+const flexy=document.querySelector('ytd-watch-flexy'),bleed=document.querySelector('#full-bleed-container'),home=p.parentElement;
+const layout=()=>{v.style.width=p.clientWidth+'px';v.style.height=p.clientHeight+'px'};
+addEventListener('resize',layout);
+document.addEventListener('keydown',e=>{if(e.key==='f')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()});
+document.addEventListener('fullscreenchange',()=>setTimeout(()=>{const on=!!document.fullscreenElement;flexy.toggleAttribute('fullscreen',on);
+ if(on)bleed.append(p);else home.prepend(p);layout()},50));
 q('advert');setTimeout(()=>p.classList.remove('ad-showing'),1500);
 </script></body></html>`;
 
@@ -105,6 +114,7 @@ const collins = (word) => `<html><body><div class="dictionary Cob_Adv_Brit dicte
   const errors = [];
   context.on("weberror", (e) => errors.push(String(e.error())));
 
+  context.setDefaultTimeout(10000);
   const page = await context.newPage();
   const shot = async (target, name) => SHOTS && target.screenshot({ path: path.join(SHOTS, `${name}.png`) });
   const seek = (t) => page.evaluate((time) => new Promise((done) => {
@@ -248,6 +258,91 @@ const collins = (word) => `<html><body><div class="dictionary Cob_Adv_Brit dicte
   await page.evaluate(() => document.querySelector("ytd-watch-flexy").removeAttribute("theater"));
   await page.locator('#video-vocab-panel[data-place="side"]').waitFor();
 
+  // 全屏：侧栏单独占一栏，画面收窄而不是被盖住
+  const panel = page.locator("#video-vocab-panel");
+  const box2 = (selector) => page.locator(selector).boundingBox();
+  const screen = page.viewportSize().width;
+  const videoWidth = async (width) => {
+    await page.waitForFunction((w) => Math.abs(document.querySelector("video").getBoundingClientRect().width - w) < 1, width);
+    assert.equal((await box2("#movie_player")).width, width);
+  };
+  await page.keyboard.press("f");
+  await page.locator('#video-vocab-panel[data-place="dock"]').waitFor();
+  await videoWidth(screen - 360);
+  assert.equal((await box2("#video-vocab-panel")).x, screen - 360);
+  assert.equal((await box2("#video-vocab-panel")).height, page.viewportSize().height);
+  const card2 = await caption.boundingBox();
+  assert.ok(card2.x >= 0 && card2.x + card2.width <= screen - 360); // 字幕卡留在画面里
+  assert.ok((await words()).includes("ephemeral")); // 和平时的侧栏一样保留说过的词
+  assert.equal(await caption.getByRole("button", { name: /生词提示/ }).count(), 0);
+  await shot(page, "fullscreen-dock");
+  await card("procrastinate").locator(".tri-btn").click();
+  await dict("剑桥英汉").locator(".section").waitFor();
+  await shot(page, "fullscreen-dock-dict");
+  await card("procrastinate").locator(".tri-btn").click();
+
+  // 拖动左边缘调宽度
+  await page.mouse.move(screen - 356, 300);
+  await page.mouse.down();
+  await page.mouse.move(screen - 456, 300, { steps: 5 });
+  await page.mouse.up();
+  await videoWidth(screen - 460);
+
+  // 字幕卡的 × 只收起这一次，X 键可以来回切换
+  await caption.getByRole("button", { name: "收起字幕卡" }).click();
+  await caption.waitFor({ state: "hidden" });
+  await page.waitForTimeout(500);
+  assert.equal(await caption.isVisible(), false);
+  assert.equal(await paused(), true);
+  await page.keyboard.press("x");
+  await caption.waitFor();
+  await page.keyboard.press("x");
+  await caption.waitFor({ state: "hidden" });
+  await page.evaluate(() => document.querySelector("video").play());
+  await page.waitForTimeout(300);
+  await page.evaluate(() => document.querySelector("video").pause());
+  await caption.waitFor();
+
+  // 收起侧栏：恢复满屏，生词改为叠在画面上，可以关掉，再从字幕卡打开
+  await seek(12);
+  await panel.getByRole("button", { name: "收起 ›" }).click();
+  await page.locator('#video-vocab-panel[data-place="overlay"]').waitFor();
+  await videoWidth(screen);
+  await card("procrastinate").waitFor();
+  await shot(page, "fullscreen-collapsed");
+  await panel.getByRole("button", { name: "关闭生词提示" }).click();
+  await panel.waitFor({ state: "hidden" });
+  await page.evaluate(() => document.querySelector("video").play());
+  await page.waitForTimeout(500);
+  assert.equal(await panel.isVisible(), false); // 继续播放也不再出现
+  await page.evaluate(() => document.querySelector("video").pause());
+  await seek(12);
+  assert.equal(await panel.isVisible(), false); // 暂停本身不会重新打开
+  await caption.getByRole("button", { name: "生词提示：关" }).click();
+  await card("procrastinate").waitFor();
+  await page.evaluate(() => document.querySelector("video").play());
+  await page.waitForTimeout(500);
+  assert.equal(await panel.isVisible(), true); // 打开后继续播放也一直提示
+  await page.evaluate(() => document.querySelector("video").pause());
+  await seek(12);
+
+  // 展开按钮跟着播放器控制条隐藏；展开后宽度还是拖动过的
+  const handle = page.locator("#video-vocab-handle .handle");
+  await page.evaluate(() => document.querySelector("#movie_player").classList.add("ytp-autohide"));
+  assert.equal(await handle.isVisible(), false);
+  await page.evaluate(() => document.querySelector("#movie_player").classList.remove("ytp-autohide"));
+  await handle.click();
+  await videoWidth(screen - 460);
+  assert.equal(await page.evaluate(() => window.playerClicks), 0);
+
+  // 退出全屏回到原来的侧栏
+  await page.keyboard.press("f");
+  await page.locator('#video-vocab-panel[data-place="side"]').waitFor();
+  await page.waitForFunction(() => {
+    const width = (s) => document.querySelector(s).getBoundingClientRect().width;
+    return !document.documentElement.classList.contains("video-vocab-docked") && Math.abs(width("video") - width("#movie_player")) < 1;
+  });
+
   await page.locator("#video-vocab-panel").getByRole("button", { name: "日间" }).click();
   await page.locator('#video-vocab-panel[data-theme="day"]').waitFor();
   await page.waitForTimeout(300);
@@ -349,6 +444,7 @@ const collins = (word) => `<html><body><div class="dictionary Cob_Adv_Brit dicte
   await bookPage.locator("#dicts").scrollIntoViewIfNeeded();
   await shot(bookPage, "settings-dicts");
   // 侧栏按新设置显示，展开时不再暂停
+  await page.bringToFront(); // 后台标签页的动画帧会被限速，点击会等不到
   await page.evaluate(() => { history.pushState({}, "", "/watch?v=demo1"); document.dispatchEvent(new Event("yt-navigate-finish")); });
   await page.locator("#video-vocab-panel .foot select").first().selectOption("size");
   await page.locator("#video-vocab-panel .message", { hasText: "个生词" }).waitFor();

@@ -9,6 +9,7 @@
   const OVERLAY_ITEMS = 4;
   const WORD_HEIGHT = 69; // 一个词连同间距的大致高度
   const PANEL_HEIGHT = { min: 140, max: 1200 };
+  const DOCK_WIDTH = { min: 280, max: 800 };
   const EXAMPLES = 2; // 每个义项最多显示几条例句
 
   const MESSAGES = {
@@ -36,6 +37,7 @@
   let captionIndex = -1; // 暂停字幕正在看的句子
   let pausedAt = null;
   let detail = null; // 暂停字幕下方显示的词
+  let dismissed = false; // 这次暂停已经收起了字幕卡
   let drag = null;
   let expanded = null; // 展开词典的词：{ item, element, resume }，resume 表示收起后要继续播放
   const dictPages = new Map(); // 本页读过的词条，避免重复请求
@@ -70,6 +72,7 @@
     return response.result;
   }
 
+  const set = (changes) => act({ type: "setSettings", settings: changes });
   const act = (message) => send(message).catch((error) => console.warn("[Video Vocab]", error));
   const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const video = () => document.querySelector("#movie_player video");
@@ -87,14 +90,20 @@
 
   // ---------- 宿主元素 ----------
 
+  // 用常驻的样式表：<link> 在元素换位置时会重新加载，侧栏会闪一下无样式的内容
+  const sheets = ["src/theme.css", "src/panel.css"].map((file) => {
+    const sheet = new CSSStyleSheet();
+    fetch(chrome.runtime.getURL(file)).then((r) => r.text()).then((css) => sheet.replaceSync(css))
+      .catch((error) => console.warn("[Video Vocab]", error));
+    return sheet;
+  });
+
   function createHost(role) {
     const host = document.createElement("div");
     host.dataset.role = role;
     host.id = `video-vocab-${role}`;
     const root = host.attachShadow({ mode: "open" });
-    for (const file of ["src/theme.css", "src/panel.css"]) {
-      root.append(h("link", { rel: "stylesheet", href: chrome.runtime.getURL(file) }));
-    }
+    root.adoptedStyleSheets = sheets;
     const body = h("div");
     root.append(body);
     // 播放器会把冒泡上来的点击当成“播放 / 暂停”
@@ -110,9 +119,41 @@
 
   const panel = createHost("panel");
   const caption = createHost("caption");
+  const handle = createHost("handle"); // 全屏侧栏收起后，画面右边缘的展开按钮
   caption.host.hidden = true;
+  handle.host.hidden = true;
+  handle.body.append(h("button", {
+    className: "handle", type: "button", title: "展开侧栏", onclick: () => set({ dockOpen: true }),
+  }, "‹ 生词"));
 
-  /** 视频右侧有空间就放在旁边，影院模式、全屏或窄窗口就叠在画面上。 */
+  // ---------- 全屏侧栏 ----------
+
+  let dockWidth = 0; // 侧栏现在占的宽度，0 表示没有占用
+
+  /** 全屏的是整个网页，且播放器在通栏容器里，才能把它收窄。 */
+  function canDock() {
+    const full = document.fullscreenElement;
+    return Boolean(settings.enabled && full?.contains(document.body)
+      && document.querySelector("ytd-watch-flexy #full-bleed-container")?.contains(player()));
+  }
+
+  /** 从画面右边分出一栏。YouTube 只在窗口 resize 时重排画面和控制条，所以要通知它。 */
+  function setDock(width) {
+    width = width && Math.round(Math.min(width, innerWidth / 2));
+    if (width === dockWidth) return;
+    dockWidth = width;
+    const page = document.documentElement;
+    page.style.setProperty("--video-vocab-dock", `${width}px`);
+    page.classList.toggle("video-vocab-docked", width > 0);
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  function closeDock() {
+    if (expanded) collapse();
+    set({ dockOpen: false });
+  }
+
+  /** 全屏时单独占一栏；否则视频右侧有空间就放在旁边，影院模式、窄窗口或侧栏收起时叠在画面上。 */
   function place() {
     const p = player();
     if (!p) return;
@@ -123,8 +164,10 @@
       const b = side.getBoundingClientRect();
       beside = b.width > 200 && b.left >= a.right - 10 && b.top < a.bottom;
     }
-    const where = beside ? "side" : "overlay";
-    const parent = beside ? side : p;
+    const dockable = canDock();
+    const docked = dockable && settings.dockOpen;
+    const where = docked ? "dock" : beside ? "side" : "overlay";
+    const parent = docked ? document.body : beside ? side : p;
     if (panel.host.parentElement !== parent) {
       if (beside) parent.prepend(panel.host);
       else parent.append(panel.host);
@@ -133,7 +176,10 @@
       panel.host.dataset.place = where;
       panelKey = "";
     }
-    if (caption.host.parentElement !== p) p.append(caption.host);
+    if (!docked) setDock(0);
+    else if (!panel.resizing) setDock(settings.dockWidth);
+    if (caption.host.parentElement !== p) p.append(caption.host, handle.host);
+    handle.host.hidden = !dockable || docked;
   }
 
   // ---------- 载入字幕 ----------
@@ -147,6 +193,7 @@
     captionIndex = -1;
     pausedAt = null;
     detail = null;
+    dismissed = false;
     expanded = null;
     document.dispatchEvent(new CustomEvent(REQUEST, { detail: JSON.stringify({ videoId }) }));
     render(true);
@@ -343,20 +390,22 @@
 
   function renderPanel(force) {
     const overlay = panel.host.dataset.place === "overlay";
+    const docked = panel.host.dataset.place === "dock";
     const v = video();
     const ad = adShowing();
     let visible = [];
     if (settings.enabled && status === "ready" && v && !ad) {
-      const maxItems = overlay ? settings.maxItems : Math.max(settings.maxItems, Math.floor(settings.panelHeight / WORD_HEIGHT));
+      const maxItems = overlay ? settings.maxItems : Math.max(settings.maxItems,
+        Math.floor((docked && panel.list ? panel.list.clientHeight : settings.panelHeight) / WORD_HEIGHT));
       visible = Core.visibleAt(selected, v.currentTime, { ...settings, maxItems });
       if (overlay) visible = visible.filter((x) => x.active).slice(0, OVERLAY_ITEMS);
       visible = withExpanded(visible);
     }
-    const key = JSON.stringify([overlay, ad, visible.map((x) => [x.item.start, x.item.entry.word, x.active])]);
+    const key = JSON.stringify([panel.host.dataset.place, ad, visible.map((x) => [x.item.start, x.item.entry.word, x.active])]);
     if (!force && key === panelKey) return;
     panelKey = key;
 
-    panel.host.hidden = overlay && (!settings.enabled || (status === "ready" && !visible.length) || status === "loading");
+    panel.host.hidden = overlay && (!settings.enabled || !settings.overlayHints || (status === "ready" && !visible.length) || status === "loading");
     let content;
     if (visible.length) content = visible.map(wordCard);
     else {
@@ -373,7 +422,10 @@
     panel.frame.classList.toggle("is-on", settings.enabled);
     panel.list.hidden = panel.foot.hidden = !settings.enabled;
     if (!panel.resizing) panel.list.style.setProperty("--list-height", `${settings.panelHeight}px`);
-    panel.grip.hidden = !settings.enabled;
+    panel.grip.hidden = !settings.enabled || docked;
+    panel.sideGrip.hidden = panel.close.hidden = !docked;
+    panel.toggle.hidden = docked;
+    panel.mute.hidden = !overlay;
     // 上方插入新词时，正在看的词典内容留在原来的位置
     const top = () => panel.list.querySelector(".is-open")?.getBoundingClientRect().top;
     const before = top();
@@ -400,10 +452,14 @@
   }
 
   function buildPanel() {
-    const set = (changes) => act({ type: "setSettings", settings: changes });
     panel.list = h("div", { className: "list" });
     panel.toggle = h("button", { className: "sq-btn", type: "button", title: "开启或关闭生词提示", onclick: () => set({ enabled: !settings.enabled }) });
     panel.theme = h("button", { className: "sq-btn", type: "button", title: "切换配色", onclick: () => set({ theme: settings.theme === "day" ? "night" : "day" }) });
+    panel.close = h("button", { className: "sq-btn", type: "button", title: "收起侧栏，视频恢复满屏", onclick: closeDock }, "收起 ›");
+    panel.mute = h("button", {
+      className: "sq-btn mute", type: "button", title: "关闭画面上的生词提示，暂停时可以在字幕卡上重新打开", "aria-label": "关闭生词提示",
+      onclick: () => setOverlayHints(false),
+    }, "×");
     panel.levelText = h("b");
     panel.level = h("input", {
       type: "range", min: "1000", max: "15000", step: "500",
@@ -434,53 +490,76 @@
       h("div", { className: "head" },
         h("span", { className: "title" }, "Video Vocab"),
         h("button", { className: "sq-btn", type: "button", onclick: () => act({ type: "openBook" }) }, "生词表"),
-        panel.theme, panel.toggle),
-      panel.list, panel.foot, buildGrip());
-    panel.body.append(panel.frame);
+        panel.theme, panel.toggle, panel.close),
+      panel.list, panel.foot, buildGrips());
+    panel.body.append(panel.mute, panel.frame, panel.sideGrip);
   }
 
-  /** 侧栏底边，上下拖动调整高度，也可以用方向键。 */
-  function buildGrip() {
-    const clamp = (height) => Math.round(Math.min(PANEL_HEIGHT.max, Math.max(PANEL_HEIGHT.min, height)));
-    const save = (panelHeight) => act({ type: "setSettings", settings: { panelHeight } });
+  function setOverlayHints(on) {
+    if (!on && expanded && panel.host.dataset.place === "overlay") collapse();
+    set({ overlayHints: on });
+  }
+
+  /** 侧栏底边调高度，全屏侧栏的左边缘调宽度。返回底边。 */
+  function buildGrips() {
+    panel.grip = resizer({
+      className: "grip", label: "侧栏高度", title: "上下拖动调整侧栏高度", orientation: "horizontal",
+      setting: "panelHeight", limits: () => PANEL_HEIGHT, step: WORD_HEIGHT, keys: ["ArrowUp", "ArrowDown"],
+      position: (e) => e.pageY,
+      apply: (height) => panel.list.style.setProperty("--list-height", `${height}px`),
+    });
+    panel.sideGrip = resizer({
+      className: "side-grip", label: "侧栏宽度", title: "左右拖动调整侧栏宽度", orientation: "vertical",
+      setting: "dockWidth", limits: () => ({ min: DOCK_WIDTH.min, max: Math.min(DOCK_WIDTH.max, innerWidth / 2) }),
+      step: 20, keys: ["ArrowRight", "ArrowLeft"],
+      position: (e) => -e.clientX, // 往左拖是变宽
+      apply: setDock,
+    });
+    return panel.grip;
+  }
+
+  /** 可以拖动的边，也可以用方向键。keys 依次是减小、增大。 */
+  function resizer({ className, label, title, orientation, setting, limits, step, keys, position, apply }) {
+    const clamp = (size) => Math.round(Math.max(limits().min, Math.min(limits().max, size)));
+    const save = (size) => set({ [setting]: size });
     let start = null;
-    let height = 0;
+    let size = 0;
     const finish = (e) => {
       if (!start) return;
+      if (e.type === "pointercancel") size = settings[setting];
       start = null;
-      panel.grip.classList.remove("is-dragging");
-      if (e.type === "pointercancel") height = settings.panelHeight;
-      panel.list.style.setProperty("--list-height", `${height}px`);
-      // 存好之后才交还给 render，否则会先闪回旧高度
-      save(height).finally(() => { panel.resizing = false; });
+      grip.classList.remove("is-dragging");
+      apply(size);
+      // 存好之后才交还给 render，否则会先闪回旧的大小
+      save(size).finally(() => { panel.resizing = false; });
     };
-    panel.grip = h("div", {
-      className: "grip", role: "separator", tabIndex: 0, title: "上下拖动调整侧栏高度",
-      "aria-orientation": "horizontal", "aria-label": "侧栏高度",
+    const grip = h("div", {
+      className, role: "separator", tabIndex: 0, title,
+      "aria-orientation": orientation, "aria-label": label,
       onpointerdown: (e) => {
         if (e.button) return;
-        panel.grip.setPointerCapture(e.pointerId);
-        panel.grip.classList.add("is-dragging");
+        grip.setPointerCapture(e.pointerId);
+        grip.classList.add("is-dragging");
         panel.resizing = true;
-        height = settings.panelHeight;
-        start = { y: e.pageY, height };
+        size = clamp(settings[setting]);
+        start = { at: position(e), size };
       },
       onpointermove: (e) => {
         if (!start) return;
-        height = clamp(start.height + e.pageY - start.y);
-        panel.list.style.setProperty("--list-height", `${height}px`);
+        size = clamp(start.size + position(e) - start.at);
+        apply(size);
       },
       onpointerup: finish,
       onpointercancel: finish,
       onkeydown: (e) => {
-        const step = { ArrowUp: -WORD_HEIGHT, ArrowDown: WORD_HEIGHT }[e.key];
-        if (!step) return;
+        const direction = keys.indexOf(e.key);
+        if (direction < 0) return;
         e.preventDefault();
-        e.stopPropagation(); // YouTube 用上下键调音量
-        save(clamp(settings.panelHeight + step));
+        e.stopPropagation(); // YouTube 用方向键调音量和进度
+        save(clamp(clamp(settings[setting]) + (direction ? step : -step)));
       },
     });
-    return panel.grip;
+    return grip;
   }
 
   // ---------- 暂停字幕 ----------
@@ -578,6 +657,19 @@
         }, "认识"));
   }
 
+  function dismiss(value) {
+    dismissed = value;
+    render(true);
+  }
+
+  /** X 收起字幕卡，再按一次重新显示。看物理按键，中文输入法下也有效。 */
+  function onKey(e) {
+    if (e.code !== "KeyX" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+    if (e.composedPath()[0].closest?.("input:not([type=range]), textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+    if (caption.host.hidden && !dismissed) return;
+    dismiss(!dismissed);
+  }
+
   function renderCaption(force) {
     const v = video();
     const show = settings.enabled && status === "ready" && v && v.paused && !v.ended && !v.seeking && !adShowing() && sentences.length > 0;
@@ -585,6 +677,7 @@
       if (!v || !v.paused) {
         pausedAt = null;
         detail = null;
+        dismissed = false;
       }
       caption.host.hidden = true;
       captionKey = "";
@@ -595,11 +688,12 @@
       captionIndex = Core.sentenceIndexAt(sentences, v.currentTime);
       detail = null;
     }
-    if (captionIndex < 0) {
+    if (captionIndex < 0 || dismissed) {
+      captionKey = "";
       caption.host.hidden = true;
       return;
     }
-    const key = `${pausedAt}|${captionIndex}`;
+    const key = `${pausedAt}|${captionIndex}|${panel.host.dataset.place}`;
     if (!force && key === captionKey) return;
     captionKey = key;
     drag = null;
@@ -610,7 +704,13 @@
         h("div", {},
           captionIndex > 0 ? sentenceView(captionIndex - 1, true) : null,
           sentenceView(captionIndex, false)),
-        h("div", { style: "display:flex;gap:6px" },
+        h("div", { className: "tools" },
+          panel.host.dataset.place === "overlay" ? h("button", {
+            className: `sq-btn${settings.overlayHints ? " is-on" : ""}`, type: "button", "aria-pressed": String(settings.overlayHints),
+            title: "播放时是否在画面右上角提示生词", onclick: () => setOverlayHints(!settings.overlayHints),
+          }, `生词提示：${settings.overlayHints ? "开" : "关"}`) : null,
+          h("button", { className: "sq-btn", type: "button", title: "收起字幕卡（X），视频保持暂停", "aria-label": "收起字幕卡", onclick: () => dismiss(true) }, "×"),
+          h("i"),
           h("button", { className: "sq-btn", type: "button", title: "下一句", disabled: captionIndex === sentences.length - 1, onclick: () => move(1) }, "›"),
           h("button", { className: "sq-btn", type: "button", title: "从这句开始重播", onclick: replay }, "重播"))),
       detailView()));
@@ -637,8 +737,8 @@
   }
 
   function teardown() {
-    panel.host.remove();
-    caption.host.remove();
+    setDock(0);
+    for (const { host } of [panel, caption, handle]) host.remove();
     document.documentElement.classList.remove("video-vocab-hide-captions");
   }
 
@@ -655,7 +755,7 @@
   }
 
   function applyTheme() {
-    for (const { host } of [panel, caption]) host.dataset.theme = settings.theme;
+    for (const { host } of [panel, caption, handle]) host.dataset.theme = settings.theme;
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -668,6 +768,7 @@
     if (changes.book) book = changes.book.newValue || {};
     if (changes.known) known = changes.known.newValue || {};
     applyTheme();
+    if (videoId) place();
     reselect();
   });
 
@@ -676,7 +777,11 @@
     book = stored.book;
     known = stored.known;
     applyTheme();
-    document.head.append(h("style", {}, ".video-vocab-hide-captions .ytp-caption-window-container { display: none !important; }"));
+    document.head.append(h("style", {}, `
+      .video-vocab-hide-captions .ytp-caption-window-container { display: none !important; }
+      .video-vocab-docked ytd-watch-flexy #full-bleed-container { width: calc(100% - var(--video-vocab-dock)) !important; }
+    `));
+    document.addEventListener("keydown", onKey);
     for (const type of ["pause", "play", "seeked"]) {
       document.addEventListener(type, () => render(), true); // 媒体事件不冒泡，用捕获
     }
