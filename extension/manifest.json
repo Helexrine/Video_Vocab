@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Video Vocab",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "看 YouTube 时只显示生词，暂停时看完整字幕并挑词，生词可导出到 HeronLab。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAgvBcLrVsV+d4XN3+PXPaIStSmc053+ZSzr3b7aseUWjk3IbjsqlAXPwWLL14N0M5kKc74Aze8CuMVvpw6Z5rmmkw+hXQehLEtoT9+emwCe0Yz9KUXIPnik4GYV5JfF3vueqGMXw1jPtM6yiEAMHxE8FLBtcB+W3yGdzft4JuimbVrlL4S06M+0noJj3f55foz3sTfHE8wB3+kE9SfmdTfuTeORJz1Ihxdz8TGFbThrjrW+1tD/ZkHrM6B96pZY6/XRXTMujRR3USsgBf4sh8/65fgZkv6xXThKDdH+6WSr257dAep2Dh4YBQoo3YiNjQGimYPq18ZuS/A4PSauGkbQIDAQAB",
   "minimum_chrome_version": "111",
