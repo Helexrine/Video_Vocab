@@ -60,6 +60,15 @@
         <label for="maxItems">侧栏保留几个词<small>侧栏拉得更高时，会自动多显示</small></label>
         <input type="range" id="maxItems" min="3" max="20" step="1"><output for="maxItems"></output>
       </div>
+
+      <h2 class="spaced">备份</h2>
+      <p class="hint">把生词表和“认识”的词存成文件，在浏览器扩展和 PotPlayer 侧栏之间互相导入。导入是合并，不会清掉已有的词。</p>
+      <div class="toolbar">
+        <button type="button" class="btn" id="backup-save">保存备份</button>
+        <button type="button" class="btn" id="backup-load">导入备份</button>
+        <input type="file" id="backup-file" accept=".json,application/json" hidden>
+      </div>
+      <p class="hint" id="backup-note" role="status"></p>
     </section>
   </main>
   <script src="../src/core.js"></script>

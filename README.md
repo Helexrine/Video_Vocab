@@ -4,6 +4,8 @@
 
 适用于 Edge 和 Chrome（111 以上）。
 
+看本地影片请用 [PotPlayer 侧栏](desktop/README.md)，下面是浏览器扩展的说明。
+
 ## 安装
 
 1. 下载这个仓库（Code → Download ZIP）并解压。

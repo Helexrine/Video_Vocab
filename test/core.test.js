@@ -148,3 +148,36 @@ test("词典网址：短语用连字符，特殊字符转义", () => {
   assert.equal(Dicts.DICTS.collins.url("O'Clock"), "https://www.collinsdictionary.com/dictionary/english/o-clock");
   assert.equal(Dicts.DICTS.collins.url("../a?b"), "https://www.collinsdictionary.com/dictionary/english/..-a%3Fb");
 });
+
+// ---------- 备份 ----------
+
+const bookWord = (word, addedAt, extra = {}) => ({ word, phonetic: "", meaning: "n. 释义", contexts: [], addedAt, exportedAt: 0, ...extra });
+
+test("合并备份：新词加入，已有的词合并例句，认识与生词以后一次操作为准", () => {
+  const context = (sentence) => ({ sentence, title: "t", videoId: "v", time: 1 });
+  const stored = {
+    book: { keep: bookWord("keep", 5, { meaning: "我的释义", contexts: [context("a")] }), later: bookWord("later", 5), earlier: bookWord("earlier", 5) },
+    known: { mine: 10 },
+    settings: { level: 3000 },
+  };
+  const data = Core.makeBackup({
+    book: { keep: bookWord("keep", 3, { contexts: [context("a"), context("b")], exportedAt: 7 }), fresh: bookWord("fresh", 1), mine: bookWord("mine", 2) },
+    known: { later: 9, earlier: 1, extra: 4 },
+    settings: { level: 9000 },
+  });
+  const merged = Core.mergeBackup(stored, JSON.parse(JSON.stringify(data)));
+  assert.equal(merged.book.keep.meaning, "我的释义");
+  assert.deepEqual(merged.book.keep.contexts.map((c) => c.sentence), ["a", "b"]);
+  assert.equal(merged.book.keep.exportedAt, 7);
+  assert.deepEqual(Object.keys(merged.book).sort(), ["earlier", "fresh", "keep"]);
+  assert.deepEqual(Object.keys(merged.known).sort(), ["extra", "later", "mine"]);
+  assert.equal(merged.settings.level, 3000);
+  assert.deepEqual(merged.counts, { words: 1, known: 2 });
+  assert.throws(() => Core.mergeBackup(stored, { schema_version: 1 }), /备份/);
+});
+
+test("本地影片的出处没有网址，导出时只写片名和时间", () => {
+  const word = bookWord("reluctant", 1, { contexts: [{ sentence: "He was reluctant.", title: "Movie", videoId: "file:Movie", time: 65 }] });
+  assert.equal(Core.sourceUrl(word.contexts[0]), "");
+  assert.equal(Core.buildHeronExport([word]).payload.cards[0].body_md, "来源：Movie 01:05");
+});

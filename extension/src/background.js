@@ -1,8 +1,7 @@
 // 查词典，并统一写入生词数据。所有写入都排队执行，多个标签页同时操作不会互相覆盖。
 importScripts("core.js", "dicts.js");
 
-const { lookupWord, lookupPhrase, previewWords, DEFAULT_SETTINGS } = self.VVCore;
-const MAX_CONTEXTS = 5;
+const { lookupWord, lookupPhrase, previewWords, mergeBackup, MAX_CONTEXTS, DEFAULT_SETTINGS } = self.VVCore;
 
 let dictPromise = null;
 function loadDict() {
@@ -110,6 +109,16 @@ const handlers = {
       const allowed = Object.fromEntries(Object.entries(changes).filter(([k]) => k in DEFAULT_SETTINGS));
       return { settings: { ...settings, ...allowed } };
     });
+  },
+
+  async importBackup({ data }) {
+    let counts;
+    await mutate((stored) => {
+      const { counts: merged, ...patch } = mergeBackup(stored, data);
+      counts = merged;
+      return patch;
+    });
+    return counts;
   },
 
   async openBook({ settings = false } = {}) {
