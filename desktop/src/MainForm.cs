@@ -219,6 +219,7 @@ class MainForm : Form
         Rectangle screen;
         if (!pot.Fullscreen(out screen)) { words.Clear(); caption.Clear(); return; }
         words.Render(screen, wordLines); caption.Render(screen, captionLines);
+        words.KeepAbove(pot.Window); caption.KeepAbove(pot.Window);
     }
     protected override void WndProc(ref Message m)
     {

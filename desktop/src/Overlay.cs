@@ -28,6 +28,15 @@ class Overlay : Form
 
     public void Clear() { if (Visible) Hide(); shown = ""; }
 
+    /// <summary>PotPlayer 全屏时也是置顶窗口，暂停等操作会把它重新提到最前。被它盖住时再提回来。</summary>
+    public void KeepAbove(IntPtr player)
+    {
+        if (!Visible) return;
+        for (IntPtr h = Native.GetWindow(Handle, 3); h != IntPtr.Zero; h = Native.GetWindow(h, 3)) // 3：上面一个窗口
+            if (h == player) { Raise(); return; }
+    }
+    void Raise() { Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+
     public void Render(Rectangle screen, List<Line> lines)
     {
         if (lines.Count == 0) { Clear(); return; }
@@ -81,7 +90,7 @@ class Overlay : Form
             var pos = new Native.POINT(x, y); var size = new Native.SIZE(bitmap.Width, bitmap.Height); var from = new Native.POINT(0, 0);
             var blend = new Native.BLEND { Alpha = 255, Format = 1 };
             Native.UpdateLayeredWindow(Handle, screen, ref pos, ref size, memory, ref from, 0, ref blend, 2);
-            Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); // 保持在全屏的 PotPlayer 上面
+            Raise();
         }
         finally
         {
