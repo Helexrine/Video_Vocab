@@ -14,6 +14,16 @@
     linger: 4, // 说完后继续高亮几秒
     maxItems: 8, // 侧栏最多保留几个词
     theme: "night",
+    panelHeight: 344, // 侧栏词语列表的高度
+    dockOpen: true, // 全屏时在右边单独占一栏
+    dockWidth: 360, // 全屏侧栏的宽度
+    overlayHints: true, // 叠在画面上时是否提示生词
+    pauseOnExpand: true, // 展开词典时暂停视频
+    dicts: [ // 数组顺序就是显示顺序；open：展开生词时直接显示内容
+      { id: "cambridge-zh", enabled: true, open: true },
+      { id: "cambridge-en", enabled: true, open: false },
+      { id: "collins", enabled: true, open: false },
+    ],
   };
 
   const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"];

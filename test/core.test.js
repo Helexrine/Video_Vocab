@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Core = require("../extension/src/core.js");
 const dict = require("../extension/data/dict.json");
+const Dicts = require("../extension/src/dicts.js");
 
 const event = (tStartMs, dDurationMs, utf8) => ({ tStartMs, dDurationMs, segs: [{ utf8 }] });
 const analyse = (events, options = {}) => {
@@ -130,4 +131,20 @@ test("导出：缺释义的跳过，按视频分组，链接标题转义", () =>
   assert.equal(out.payload.items[0].payload.prompt_sub, "adj. / n.");
   assert.equal(out.payload.cards[0].body_md, "来源：[A \\[1\\] 01:23](https://www.youtube.com/watch?v=abc&t=83s)");
   assert.equal(out.payload.cards[1].structured.senses[0].examples.length, 2);
+});
+
+test("词典设置：保留用户顺序，去掉无效和重复的，补上新增的词典", () => {
+  assert.deepEqual(Dicts.dictList(Core.DEFAULT_SETTINGS.dicts), Core.DEFAULT_SETTINGS.dicts);
+  assert.deepEqual(Dicts.dictList([{ id: "collins", enabled: false, open: true }, { id: "gone", enabled: true }, { id: "collins", enabled: true }, null]), [
+    { id: "collins", enabled: false, open: true },
+    { id: "cambridge-zh", enabled: true, open: false },
+    { id: "cambridge-en", enabled: true, open: false },
+  ]);
+  assert.equal(Dicts.dictList(undefined).length, 3);
+});
+
+test("词典网址：短语用连字符，特殊字符转义", () => {
+  assert.equal(Dicts.DICTS["cambridge-zh"].url("give up"), "https://dictionary.cambridge.org/dictionary/english-chinese-simplified/give-up");
+  assert.equal(Dicts.DICTS.collins.url("O'Clock"), "https://www.collinsdictionary.com/dictionary/english/o-clock");
+  assert.equal(Dicts.DICTS.collins.url("../a?b"), "https://www.collinsdictionary.com/dictionary/english/..-a%3Fb");
 });

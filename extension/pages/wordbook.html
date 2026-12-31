@@ -46,18 +46,24 @@
         <div><h3>刚好算生词，会提示</h3><p id="preview-unknown" lang="en"></p></div>
       </div>
 
+      <h2>词典</h2>
+      <p class="hint">在侧栏点生词左边的小三角展开。只有展开时才读取词典网站上的词条，“默认展开”的词典会直接读取，其余点开才读取。</p>
+      <ul class="dicts" id="dicts"></ul>
+      <label class="check"><input type="checkbox" id="pauseOnExpand"> 展开词典时暂停视频，收起后继续播放</label>
+
       <h2>显示方式</h2>
       <div class="sliders">
         <label for="lead">提前出现（秒）<small>词说出来之前多久显示</small></label>
         <input type="range" id="lead" min="0" max="5" step="0.5"><output for="lead"></output>
         <label for="linger">高亮保留（秒）<small>词说完之后继续高亮多久</small></label>
         <input type="range" id="linger" min="1" max="15" step="1"><output for="linger"></output>
-        <label for="maxItems">侧栏最多几个词</label>
+        <label for="maxItems">侧栏保留几个词<small>侧栏拉得更高时，会自动多显示</small></label>
         <input type="range" id="maxItems" min="3" max="20" step="1"><output for="maxItems"></output>
       </div>
     </section>
   </main>
   <script src="../src/core.js"></script>
+  <script src="../src/dicts.js"></script>
   <script src="wordbook.js"></script>
 </body>
 </html>
