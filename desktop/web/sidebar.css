@@ -18,6 +18,7 @@ header .link, #controls { color: var(--text-on-canvas-muted); }
 footer { flex-wrap: wrap; padding: 6px 10px 6px 16px; }
 #controls .link { font-size: 18px; }
 #controls #toggle { width: 56px; font-size: 13px; }
+#controls #native { font-size: 13px; }
 #time { flex: 1; font-size: 12px; white-space: nowrap; }
 #level { flex: 1; min-width: 40px; accent-color: var(--text-muted); }
 #style { margin-left: auto; }
@@ -63,11 +64,14 @@ footer { flex-wrap: wrap; padding: 6px 10px 6px 16px; }
 
 /* 暂停时的字幕 */
 #transcript { flex: 1.6 1 0; min-height: 0; display: flex; flex-direction: column; border-top: var(--border-width) solid var(--color-border); }
+body.is-dropping::after { content: "松开鼠标，使用这份字幕"; position: fixed; inset: 8px; display: grid; place-items: center; background: var(--bg-surface); color: var(--text-primary); border: 1px dashed var(--color-accent); }
 #lines { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 8px 4px; scrollbar-width: thin; scrollbar-color: var(--text-muted) transparent; touch-action: none; }
 .line { display: flex; align-items: baseline; gap: 4px; padding: 5px 0; color: var(--text-muted); }
 .line .at { flex: none; width: 52px; padding: 0 4px; border: 0; background: none; font-size: 11px; color: var(--text-muted); text-align: right; }
 .line .at:hover { color: var(--text-primary); text-decoration: underline; }
 .line p { margin: 0; font: 15px/1.6 var(--font-heading); }
+.line .zh { margin-top: 2px; font-size: 13px; }
+.line.is-current .zh { font-size: 15px; color: var(--text-secondary); }
 .line.is-current { color: var(--text-primary); }
 .line.is-current p { font-size: 20px; }
 .token { cursor: pointer; border-radius: 2px; }

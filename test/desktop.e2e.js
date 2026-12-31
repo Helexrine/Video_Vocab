@@ -35,7 +35,7 @@ const CAMBRIDGE = `<div class="dictionary"><div class="entry-body__el"><div clas
       const listeners = [];
       window.sent = [];
       window.host = (data) => listeners.forEach((f) => f({ data: structuredClone(data) }));
-      window.chrome = { webview: { addEventListener: (_, f) => listeners.push(f), postMessage: (m) => window.sent.push(m) } };
+      window.chrome = { webview: { addEventListener: (_, f) => listeners.push(f), postMessage: (m) => window.sent.push(m), postMessageWithAdditionalObjects: (m, files) => window.sent.push({ ...m, count: files.length }) } };
     });
     await page.goto(`${origin}/desktop/web/sidebar.html`);
     const host = (m) => page.evaluate((x) => window.host(x), m);
@@ -51,7 +51,7 @@ const CAMBRIDGE = `<div class="dictionary"><div class="entry-body__el"><div clas
     // 载入影片：外挂字幕优先于内封
     await at(0);
     await host({ type: "movie", path: "D:\\Movie.2020.1080p.mkv", title: "Movie.2020.1080p" });
-    await host({ type: "subtitles", files: [{ name: "Movie.en.srt", text: SRT }], tracks: [{ number: 3, codec: "S_TEXT/UTF8", language: "eng", name: "", text: true }] });
+    await host({ type: "subtitles", files: [{ name: "Movie.en.srt", path: "D:\\Movie.en.srt", text: SRT }], tracks: [{ number: 3, codec: "S_TEXT/UTF8", language: "eng", name: "", text: true }] });
     await page.getByText("个生词，说到时会出现在这里").waitFor();
     assert.equal(await page.locator("#title").textContent(), "Movie 2020");
     await at(18);
@@ -62,6 +62,7 @@ const CAMBRIDGE = `<div class="dictionary"><div class="entry-body__el"><div clas
     // 暂停：字幕、点词、短语、跳转
     await at(11, 1);
     assert.equal(await page.locator(".is-current p").textContent(), "My neighbour Nancy gave up on procrastinating years ago.");
+    assert.equal(await page.locator(".is-current .zh").textContent(), "我的邻居早就不拖延了。");
     await page.locator(".is-current .token", { hasText: "neighbour" }).click();
     await page.locator("#detail .name", { hasText: "neighbour" }).waitFor();
     const a = await page.locator(".is-current .token", { hasText: "gave" }).boundingBox();
@@ -119,6 +120,25 @@ const CAMBRIDGE = `<div class="dictionary"><div class="entry-body__el"><div clas
     await host({ type: "movie", path: "D:\\c.mkv", title: "c" });
     await host({ type: "subtitles", files: [], tracks: [{ ...track(3, "eng"), codec: "S_HDMV/PGS", text: false }] });
     await page.getByText("图片字幕").waitFor();
+
+    // 拖入字幕，下次打开同一部影片时还用它；文件不在了就重新自动找
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(["x"], "x.srt"));
+      dispatchEvent(new DragEvent("drop", { dataTransfer: data }));
+    });
+    assert.equal((await sent("dropped"))[0].count, 1);
+    await host({ type: "chosen", name: "x.srt", path: "D:\\x.srt", text: SRT });
+    await at(16);
+    await page.locator("#words .name", { hasText: "meticulous" }).waitFor();
+    for (const answer of [{ name: "x.srt", path: "D:\\x.srt", text: SRT }, { error: "文件不在了" }]) {
+      await host({ type: "movie", path: "D:\\c.mkv", title: "c" });
+      await host({ type: "subtitles", files: [], tracks: [] });
+      assert.equal((await sent("loadSubtitle")).at(-1).path, "D:\\x.srt");
+      await host({ type: "chosen", ...answer });
+      if (answer.error) await page.getByText("没有找到英文字幕").waitFor();
+      else await page.locator("#words .name", { hasText: "meticulous" }).waitFor();
+    }
 
     // 生词表窗口：和侧栏共用数据，能导入扩展的备份
     const book = await context.newPage();

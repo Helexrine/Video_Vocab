@@ -14,12 +14,14 @@
   const AROUND = 40; // 暂停时前后各显示多少句
   const OVERLAY_ITEMS = 4;
   const EXAMPLES = 2;
+  const MAX_PICKS = 300;
   const BOOKMARK = '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4 2.5h8v11L8 10.6l-4 2.9z"/></svg>';
 
   let settings = { ...Core.DEFAULT_SETTINGS };
   let ui = {};
   let book = {};
   let known = {};
+  let picks = {}; // 手动选过的字幕：{ 影片路径: { file } 或 { track } }
 
   let player = { connected: false, position: 0, status: 0, total: 0 };
   let movie = { path: null, title: "" };
@@ -28,6 +30,7 @@
   let queue = []; // 自动挑选时还没试过的内封字幕
   let state = "idle"; // idle | scanning | reading | ready | none | images | failed
   let percent = 0;
+  let fallback = null; // 上次选的字幕文件读不到时，改为自动挑选
 
   let sentences = [];
   let occurrences = [];
@@ -66,6 +69,7 @@
   // ---------- 字幕 ----------
 
   function reset() {
+    fallback = null;
     sources = [];
     source = null;
     queue = [];
@@ -88,14 +92,30 @@
   });
 
   host.on("subtitles", ({ files, tracks }) => {
-    const parsed = files.map((f, i) => ({ id: `file:${i}`, name: f.name, label: f.name, cues: Subtitles.parseFile(f.name, f.text) }));
+    const parsed = files.map((f, i) => ({ id: `file:${i}`, name: f.name, path: f.path, label: f.name, cues: Subtitles.parseFile(f.name, f.text) }));
     const embedded = tracks.filter((t) => t.text).map((t) => ({ ...t, id: `track:${t.number}`, track: t.number, label: `内封 ${[t.language, t.name].filter(Boolean).join(" ")}` }));
     sources = [...parsed, ...embedded];
-    queue = Subtitles.rankTracks(embedded);
-    const [best] = Subtitles.rankFiles(parsed);
-    if (best) use(best);
-    else tryNext(tracks.some((t) => !t.text) ? "images" : "none");
+    const automatic = () => {
+      queue = Subtitles.rankTracks(embedded);
+      const [best] = Subtitles.rankFiles(parsed);
+      if (best) use(best);
+      else tryNext(tracks.some((t) => !t.text) ? "images" : "none");
+    };
+    const picked = has(picks, movie.path) ? picks[movie.path] : null;
+    const same = picked && sources.find((s) => (picked.file ? s.path === picked.file : s.track === picked.track));
+    if (same) use(same);
+    else if (picked?.file) {
+      fallback = automatic;
+      host.post({ type: "loadSubtitle", path: picked.file });
+    } else automatic();
   });
+
+  /** 手动选的字幕，下次打开同一部影片时直接用。 */
+  function remember(chosen) {
+    const { [movie.path]: _, ...others } = picks;
+    picks = Object.fromEntries([...Object.entries(others).slice(-MAX_PICKS + 1), [movie.path, chosen.path ? { file: chosen.path } : { track: chosen.track }]]);
+    chrome.storage.local.set({ picks });
+  }
 
   function tryNext(otherwise) {
     const next = queue.shift();
@@ -137,15 +157,24 @@
   });
 
   host.on("chosen", (m) => {
-    const added = { id: `file:${sources.length}`, name: m.name, label: m.name, cues: Subtitles.parseFile(m.name, m.text) };
-    sources.push(added);
+    const automatic = fallback;
+    fallback = null;
+    if (m.error) { // 上次用的文件已经不在了
+      automatic?.();
+      return;
+    }
+    let added = sources.find((s) => s.path === m.path);
+    if (!added) sources.push(added = { id: `file:${sources.length}`, name: m.name, path: m.path, label: m.name });
+    added.cues = Subtitles.parseFile(m.name, m.text);
     use(added);
+    if (!automatic) remember(added);
   });
 
   async function analyse(from) {
     const chunks = [];
     for (const c of from.cues) Core.pushWords(chunks, c.text, c.start * 1000, c.end * 1000);
     sentences = Core.buildSentences(chunks);
+    Subtitles.attach(sentences, from.cues.filter((c) => c.zh));
     occurrences = Core.indexOccurrences(sentences).sort((a, b) => a.start - b.start);
     let found;
     try {
@@ -284,7 +313,7 @@
       case "reading": return [`正在读取内封字幕… ${percent}%`];
       case "images": return ["这部影片内封的是图片字幕，现在还不支持。可以另外下载英文 SRT 字幕。", true];
       case "failed": return ["读取失败，请换一份字幕试试。", true];
-      case "none": return ["没有找到英文字幕。把字幕文件放到影片旁边，或者手动选择。", true];
+      case "none": return ["没有找到英文字幕。把字幕文件放到影片旁边，拖进侧栏，或者手动选择。", true];
       default: return [selected.length ? `这部影片有 ${new Set(selected.map((s) => s.entry.word)).size} 个生词，说到时会出现在这里。`
         : "按现在的水平，这部影片没有生词。"];
     }
@@ -332,7 +361,8 @@
     });
     const line = h("div", { className: `line${index === current ? " is-current" : ""}` },
       h("button", { className: "at", type: "button", title: "从这句开始播放", onclick: () => jump(index) }, Core.formatTime(s.start)),
-      h("p", {}, ...tokens.flatMap((t, i) => (i ? [" ", t] : [t]))));
+      h("div", {}, h("p", {}, ...tokens.flatMap((t, i) => (i ? [" ", t] : [t]))),
+        s.zh ? h("div", { className: "zh", lang: "zh-CN" }, s.zh) : null));
     line.dataset.index = index;
     return line;
   }
@@ -467,6 +497,7 @@
       const i = Core.sentenceIndexAt(sentences, now());
       if (i > 0) caption.push(line(sentences[i - 1].text, 2.4, "#e4e4e4"));
       if (i >= 0) caption.push(line(sentences[i].text, 3.7, "#ffffff"));
+      if (i >= 0 && sentences[i].zh) caption.push(line(sentences[i].zh, 2.6, "#e4e4e4", 0.3));
       caption.push(line(`生词提示：${settings.overlayHints ? "开" : "关"}（Ctrl+Alt+B）`, 1.5, "#c4c4c4", 0.8));
     }
     const key = JSON.stringify([words, caption]);
@@ -512,7 +543,7 @@
   function render(force = false) {
     if (force) renderFrame();
     $("toggle").textContent = player.status === PLAYING ? "暂停" : "播放";
-    $("toggle").disabled = !player.connected;
+    $("toggle").disabled = $("native").disabled = !player.connected;
     $("previous").disabled = $("next").disabled = !player.connected || !sentences.length;
     $("time").textContent = player.connected && player.total > 0 ? `${Core.formatTime(now())} / ${Core.formatTime(player.total / 1000)}` : "";
     const visible = renderWords(force);
@@ -544,7 +575,26 @@
     if (value === CHOOSE) {
       renderFrame();
       host.post({ type: "chooseSubtitle" });
-    } else use(sources.find((s) => s.id === value));
+    } else {
+      const chosen = sources.find((s) => s.id === value);
+      use(chosen);
+      remember(chosen);
+    }
+  });
+  $("native").addEventListener("click", () => host.post({ type: "toggleNativeSubtitle" }));
+
+  // 把字幕文件拖进来。路径只有程序端能读到，所以把文件对象交给它
+  const hasFile = (e) => Boolean(movie.path) && e.dataTransfer?.types.includes("Files");
+  addEventListener("dragover", (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = hasFile(e) ? "copy" : "none";
+    document.body.classList.toggle("is-dropping", hasFile(e));
+  });
+  addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("is-dropping"); });
+  addEventListener("drop", (e) => {
+    e.preventDefault();
+    document.body.classList.remove("is-dropping");
+    if (hasFile(e)) host.postFiles({ type: "dropped" }, e.dataTransfer.files);
   });
   $("open-book").addEventListener("click", () => act({ type: "openBook" }));
   $("open-settings").addEventListener("click", () => act({ type: "openBook", settings: true }));
@@ -565,6 +615,7 @@
 
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.ui) ui = changes.ui.newValue;
+    if (changes.picks) return;
     if (changes.settings) {
       const dicts = JSON.stringify(settings.dicts);
       settings = { ...Core.DEFAULT_SETTINGS, ...changes.settings.newValue };
@@ -579,8 +630,8 @@
   addEventListener("error", (e) => host.post({ type: "log", text: `${e.message} ${e.filename}:${e.lineno}` }));
   addEventListener("unhandledrejection", (e) => host.post({ type: "log", text: String(e.reason?.stack || e.reason) }));
   host.post({ type: "ready" });
-  const stored = await chrome.storage.local.get({ settings: {}, book: {}, known: {}, ui: {} });
+  const stored = await chrome.storage.local.get({ settings: {}, book: {}, known: {}, ui: {}, picks: {} });
   settings = { ...Core.DEFAULT_SETTINGS, ...stored.settings };
-  ({ book, known, ui } = stored);
+  ({ book, known, ui, picks } = stored);
   reselect();
 })();

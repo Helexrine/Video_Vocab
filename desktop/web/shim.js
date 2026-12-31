@@ -20,6 +20,7 @@
     const messages = new Set();
     const host = globalThis.VVHost = {
       post: (message) => webview.postMessage(message),
+      postFiles: (message, files) => webview.postMessageWithAdditionalObjects(message, files),
       on: (type, f) => handlers.set(type, f),
     };
     webview.addEventListener("message", (e) => handlers.get(e.data.type)?.(e.data));

@@ -66,6 +66,13 @@ class Pot : NativeWindow
     public void Play() { Command(SetStatus, 2); }
     public void Pause() { Command(SetStatus, 1); }
 
+    /// <summary>开关 PotPlayer 自己的字幕。SDK 没有这一项，用的是菜单命令 10126。</summary>
+    public void ToggleSubtitle()
+    {
+        IntPtr unused;
+        if (Connected) Native.SendMessageTimeout(player, 0x111, new IntPtr(10126), IntPtr.Zero, 2, 300, out unused);
+    }
+
     /// <summary>PotPlayer 自己的全屏：窗口盖满整个显示器，而且正在最前面。</summary>
     public bool Fullscreen(out Rectangle screen)
     {

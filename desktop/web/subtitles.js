@@ -7,39 +7,68 @@
 
   const seconds = (h, m, s, f) => Number(h || 0) * 3600 + Number(m) * 60 + Number(s) + Number(`0.${f || 0}`);
 
-  /** 去掉格式标记和双语字幕里的中文行，只留英文。 */
-  function cleanText(raw) {
-    if (/\{[^}]*\\p[1-9]/.test(raw)) return ""; // ASS 里画图形的指令
-    return raw
+  /** 去掉格式标记，把双语字幕分成英文和中文。挑词只用英文，中文留给暂停时对照。 */
+  function split(raw) {
+    if (/\{[^}]*\\p[1-9]/.test(raw)) return { text: "", zh: "" }; // ASS 里画图形的指令
+    const lines = raw
       .replace(/\{[^}]*\}/g, "")
       .replace(/<[^>]*>/g, "")
       .replace(/\\N|\\n/g, "\n").replace(/\\h/g, " ")
       .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
       .split("\n")
       .map((line) => line.trim())
-      .filter((line) => line && !CJK.test(line))
+      .filter(Boolean);
+    const text = lines
+      .filter((line) => !CJK.test(line))
       .map((line) => line.replace(/\([^)]*\)/g, " ").replace(/^(-?\s*)[A-Z][A-Z .'#0-9]+:\s*/, "$1").trim()) // (叹气)、JOHN:
       .filter((line) => /\p{L}|\d/u.test(line))
       .join("\n");
+    return { text, zh: lines.filter((line) => CJK.test(line)).join(" ") };
+  }
+
+  const overlap = (a, b) => Math.min(a.end, b.end) - Math.max(a.start, b.start);
+  /** list 里和 item 重叠最久的一项。 */
+  function closest(list, item) {
+    let best = null;
+    for (const x of list) if (overlap(x, item) > (best ? overlap(best, item) : 0.05)) best = x;
+    return best;
   }
 
   /** 排序、清理，合并逐帧重复的特效字幕。 */
   function tidy(cues) {
     const out = [];
     const recent = new Map();
+    const chinese = []; // 有的双语 ASS 把中文和英文写成两条
     for (const c of [...cues].sort((a, b) => a.start - b.start)) {
-      const text = cleanText(c.text);
-      if (!text || !(c.end > c.start)) continue;
+      const { text, zh } = split(c.text);
+      if (!(c.end > c.start)) continue;
+      if (!text) {
+        if (zh) chinese.push({ start: c.start, end: c.end, zh });
+        continue;
+      }
       const same = recent.get(text);
       if (same && c.start <= same.end + 0.1) {
         same.end = Math.max(same.end, c.end);
         continue;
       }
-      const cue = { start: c.start, end: c.end, text };
+      const cue = { start: c.start, end: c.end, text, ...(zh && { zh }) };
       recent.set(text, cue);
       out.push(cue);
     }
+    attach(out, chinese);
     return out;
+  }
+
+  /** 把中文放到对应的英文上：每条中文只给重叠最久的那一项，不会重复。 */
+  function attach(targets, chinese) {
+    let from = 0;
+    for (const c of chinese) {
+      while (from < targets.length && targets[from].end < c.start - 30) from++; // 只看附近的
+      const near = [];
+      for (let i = from; i < targets.length && targets[i].start < c.end; i++) near.push(targets[i]);
+      const target = closest(near, c);
+      if (target && !(target.zh || "").includes(c.zh)) target.zh = target.zh ? `${target.zh} ${c.zh}` : c.zh;
+    }
   }
 
   const ARROW = /(?:(\d+):)?(\d+):(\d+)[.,](\d+)\s*-->\s*(?:(\d+):)?(\d+):(\d+)[.,](\d+)/;
@@ -129,7 +158,7 @@
     return (m ? m[1].replace(/\((?=\d+$)/, "") : spaced) || name;
   }
 
-  const api = { cleanText, parseFile, parseTrack, isEnglish, rankFiles, rankTracks, cleanTitle };
+  const api = { attach, parseFile, parseTrack, isEnglish, rankFiles, rankTracks, cleanTitle };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VVSubtitles = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

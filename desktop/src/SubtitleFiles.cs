@@ -12,6 +12,8 @@ static class SubtitleFiles
     static readonly string[] Folders = { "subs", "sub", "subtitles", "subtitle", "字幕" };
     const int MaxFiles = 20, MaxBytes = 8 << 20;
 
+    public static bool IsSubtitle(string path) { return Extensions.Contains(Path.GetExtension(path).ToLowerInvariant()); }
+
     public static List<string> Find(string movie)
     {
         var found = new List<string>();

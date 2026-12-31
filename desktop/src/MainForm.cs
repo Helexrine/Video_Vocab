@@ -117,9 +117,9 @@ class MainForm : Form
     async void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (!e.Source.StartsWith(Origin)) return;
-        await Guard(async delegate { await Handle_((Dictionary<string, object>)json.DeserializeObject(e.WebMessageAsJson)); });
+        await Guard(async delegate { await Handle_((Dictionary<string, object>)json.DeserializeObject(e.WebMessageAsJson), e.AdditionalObjects); });
     }
-    async Task Handle_(Dictionary<string, object> m)
+    async Task Handle_(Dictionary<string, object> m, IReadOnlyList<object> attached)
     {
         switch ((string)m["type"])
         {
@@ -135,6 +135,12 @@ class MainForm : Form
             case "book": await OpenBook((bool)m["settings"]); break;
             case "track": await ReadTrack(Convert.ToInt32(m["number"])); break;
             case "chooseSubtitle": ChooseSubtitle(); break;
+            case "loadSubtitle": SendSubtitle((string)m["path"]); break;
+            case "dropped":
+                var file = attached.OfType<CoreWebView2File>().FirstOrDefault(f => SubtitleFiles.IsSubtitle(f.Path));
+                if (file != null) SendSubtitle(file.Path);
+                break;
+            case "toggleNativeSubtitle": pot.ToggleSubtitle(); break;
             case "overlay":
                 wordLines = Lines(m["words"]); captionLines = Lines(m["caption"]); Draw();
                 break;
@@ -173,7 +179,7 @@ class MainForm : Form
     static Tuple<object[], object[]> Scan(string path)
     {
         if (!File.Exists(path)) return Tuple.Create(new object[0], new object[0]); // 网络流之类
-        var files = SubtitleFiles.Find(path).Select(f => (object)new { name = Path.GetFileName(f), text = SubtitleFiles.Read(f) }).ToArray();
+        var files = SubtitleFiles.Find(path).Select(f => (object)new { name = Path.GetFileName(f), path = f, text = SubtitleFiles.Read(f) }).ToArray();
         var tracks = new object[0];
         if (new[] { ".mkv", ".webm", ".mks" }.Contains(Path.GetExtension(path).ToLowerInvariant()))
             try { tracks = Mkv.ReadTracks(path).Select(t => (object)new { number = t.Number, codec = t.Codec, language = t.Language, name = t.Name, text = t.IsText }).ToArray(); }
@@ -201,8 +207,13 @@ class MainForm : Form
         using (var d = new OpenFileDialog { Title = "选择英文字幕", Filter = "字幕文件|*.srt;*.ass;*.ssa;*.vtt" })
         {
             try { if (movie != null) d.InitialDirectory = Path.GetDirectoryName(movie); } catch (ArgumentException) { }
-            if (d.ShowDialog(this) == DialogResult.OK) Send(new { type = "chosen", name = Path.GetFileName(d.FileName), text = SubtitleFiles.Read(d.FileName) });
+            if (d.ShowDialog(this) == DialogResult.OK) SendSubtitle(d.FileName);
         }
+    }
+    void SendSubtitle(string path)
+    {
+        if (!SubtitleFiles.IsSubtitle(path) || !File.Exists(path)) { Send(new { type = "chosen", error = "文件不在了" }); return; }
+        Send(new { type = "chosen", name = Path.GetFileName(path), path = path, text = SubtitleFiles.Read(path) });
     }
 
     // ---------- 全屏时的叠加提示 ----------

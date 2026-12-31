@@ -10,6 +10,7 @@ test("SRT：双语只留英文，去掉格式、音效和说话人，容忍句�
     "4", "00:01:09,000 --> 00:01:10,000", "（音乐）",
   ].join("\r\n"));
   assert.deepEqual(cues.map((c) => c.text), ["He was reluctant.", "- It's late.\n- Go on.", "[door slams]"]);
+  assert.deepEqual(cues.map((c) => c.zh), ["他不愿意。", undefined, undefined]);
   assert.deepEqual([cues[0].start, cues[0].end, cues[1].start], [1, 3.5, 64]);
 });
 
@@ -24,7 +25,18 @@ Dialogue: 0,0:00:03.00,0:00:03.04,Sign,,0,0,0,,Station
 Dialogue: 0,0:00:03.04,0:00:03.08,Sign,,0,0,0,,Station
 Dialogue: 0,0:00:04.00,0:00:05.00,Draw,,0,0,0,,{\\p1}m 0 0 l 10 10
 `);
-  assert.deepEqual(cues, [{ start: 1, end: 2, text: "Well, hello" }, { start: 3, end: 3.08, text: "Station" }]);
+  assert.deepEqual(cues, [{ start: 1, end: 2, text: "Well, hello", zh: "你好" }, { start: 3, end: 3.08, text: "Station" }]);
+});
+
+test("双语 ASS 把中英文写成两条时，中文也能对上；一句跨两条字幕时合在一起", () => {
+  const cues = S.parseTrack("S_TEXT/ASS", [
+    [1000, 3000, "0,0,CN,,0,0,0,,我想说"], [1000, 3000, "1,0,EN,,0,0,0,,What I want"],
+    [3000, 5000, "2,0,EN,,0,0,0,,to say."], [3050, 5000, "3,0,CN,,0,0,0,,的话。"],
+  ]);
+  assert.deepEqual(cues.map((c) => [c.text, c.zh]), [["What I want", "我想说"], ["to say.", "的话。"]]);
+  const sentences = [{ start: 1, end: 5 }, { start: 5, end: 7 }];
+  S.attach(sentences, cues);
+  assert.deepEqual(sentences.map((s) => s.zh), ["我想说 的话。", undefined]);
 });
 
 test("内封 ASS 轨去掉前面的字段，正文里的逗号保留", () => {
