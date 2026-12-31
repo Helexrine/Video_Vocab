@@ -1,0 +1,86 @@
+/* 只用变量取色，外观由 plain.css 和扩展的 theme.css 决定。 */
+html, body { height: 100%; }
+body {
+  margin: 0; display: flex; flex-direction: column; overflow: hidden; cursor: default; user-select: none;
+  font: 14px/1.5 var(--font-ui); color: var(--text-secondary); background: var(--bg-surface);
+}
+button { font: inherit; }
+.link { flex: none; height: 32px; padding: 0 8px; border: 0; background: none; color: var(--text-muted); font-size: 13px; }
+.link:hover { color: var(--text-primary); }
+.link:disabled { opacity: 0.4; }
+select { max-width: 130px; height: 28px; padding: 0 2px; font-size: 12px; color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--color-border); }
+
+header, footer, #controls { flex: none; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px 0 16px; background: var(--bg-topbar); font-size: 13px; }
+header { color: var(--text-on-canvas-muted); }
+header .link, #controls { color: var(--text-on-canvas-muted); }
+#title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#controls, footer { border-top: var(--border-width) solid var(--color-border); padding-left: 8px; }
+footer { flex-wrap: wrap; padding: 6px 10px 6px 16px; }
+#controls .link { font-size: 18px; }
+#controls #toggle { width: 56px; font-size: 13px; }
+#time { flex: 1; font-size: 12px; white-space: nowrap; }
+#level { flex: 1; min-width: 40px; accent-color: var(--text-muted); }
+#style { margin-left: auto; }
+#accent { flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+
+#message { padding: 24px 20px; text-align: center; margin: auto 0; }
+#message button { margin-top: 12px; }
+#words { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 16px; scrollbar-width: thin; scrollbar-color: var(--text-muted) transparent; }
+
+.word { padding: 10px 0; border-top: 1px solid var(--color-border); color: var(--text-muted); }
+.word:first-child { border-top: 0; }
+.word-row { display: flex; align-items: flex-start; gap: 4px; }
+.main { flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; color: inherit; }
+.name { margin-right: 6px; font: 17px/1.4 var(--font-heading); overflow-wrap: anywhere; }
+.phonetic { font-size: 12px; color: var(--text-muted); }
+.gloss { display: block; }
+.word.is-active { color: var(--text-secondary); }
+.word.is-active .name { color: var(--text-primary); }
+.word.is-saved .name { color: var(--color-accent); }
+.icon { flex: none; width: 32px; height: 32px; padding: 8px; border: 0; background: none; color: var(--text-muted); }
+.icon svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.is-saved .icon { color: var(--color-accent); }
+.is-saved .icon svg { fill: currentColor; }
+.icon:hover { color: var(--text-primary); }
+
+/* 词典 */
+.dicts { margin-top: 8px; font-size: 13px; color: var(--text-secondary); user-select: text; cursor: auto; }
+.dict-head { display: flex; justify-content: space-between; gap: 8px; }
+.dict-head button { flex: 1; padding: 4px 0; border: 0; background: none; text-align: left; color: var(--text-muted); }
+.dict-head button::before { content: "▸ "; }
+.dict-head button[aria-expanded="true"]::before { content: "▾ "; }
+.dict-head a { padding: 4px 0; color: var(--text-muted); text-decoration: none; white-space: nowrap; }
+.dict-head :is(button, a):hover { color: var(--text-primary); }
+.dict-body { padding: 2px 0 8px; overflow-wrap: anywhere; }
+.section + .section { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--color-border); }
+.section-head { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--text-muted); }
+.section-head b { font-weight: 400; color: var(--text-primary); }
+.dict-body ol { margin: 4px 0 0; padding-left: 18px; }
+.dict-body li + li { margin-top: 8px; }
+.level, .label, .grammar { margin-right: 6px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.translation { color: var(--text-primary); }
+.example { margin-top: 3px; color: var(--text-muted); }
+
+/* 暂停时的字幕 */
+#transcript { flex: 1.6 1 0; min-height: 0; display: flex; flex-direction: column; border-top: var(--border-width) solid var(--color-border); }
+#lines { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 8px 4px; scrollbar-width: thin; scrollbar-color: var(--text-muted) transparent; touch-action: none; }
+.line { display: flex; align-items: baseline; gap: 4px; padding: 5px 0; color: var(--text-muted); }
+.line .at { flex: none; width: 52px; padding: 0 4px; border: 0; background: none; font-size: 11px; color: var(--text-muted); text-align: right; }
+.line .at:hover { color: var(--text-primary); text-decoration: underline; }
+.line p { margin: 0; font: 15px/1.6 var(--font-heading); }
+.line.is-current { color: var(--text-primary); }
+.line.is-current p { font-size: 20px; }
+.token { cursor: pointer; border-radius: 2px; }
+.token:hover, .token.is-selecting { background: var(--bg-select-selected); color: var(--text-primary); }
+.token.is-hint { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.token.is-saved { color: var(--color-accent); }
+#detail { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; max-height: 30%; overflow-y: auto; padding: 8px 12px 8px 16px; border-top: 1px solid var(--color-border); }
+#detail .name { color: var(--color-accent); margin: 0; }
+#detail .meaning { flex: 1 1 100%; white-space: pre-line; }
+
+/* 深蓝风格：字体加粗，正在说的词用金色底 */
+:root:not([data-style="plain"]) :is(.name, .line.is-current p) { font-weight: 700; }
+:root:not([data-style="plain"]) .word { margin: 8px 0; padding: 8px 10px; background: var(--bg-surface-alt); border: 2px solid var(--color-border); }
+:root:not([data-style="plain"]) .word.is-active > .word-row :is(.name, .phonetic, .gloss, .link, .icon) { color: var(--text-on-accent); }
+:root:not([data-style="plain"]) .word.is-active > .word-row { margin: -8px -10px; padding: 8px 10px; background: var(--color-accent); }
+:root:not([data-style="plain"]) .word.is-active > .dicts { margin-top: 14px; }

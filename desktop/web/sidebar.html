@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-style="plain">
+<head>
+  <meta charset="UTF-8">
+  <title>Video Vocab</title>
+  <link rel="stylesheet" href="../../extension/src/theme.css">
+  <link rel="stylesheet" href="plain.css">
+  <link rel="stylesheet" href="sidebar.css">
+</head>
+<body>
+  <header>
+    <span id="title"></span>
+    <button type="button" class="link" id="open-book">生词表</button>
+    <button type="button" class="link" id="open-settings">设置</button>
+  </header>
+  <div id="message" role="status"></div>
+  <div id="words"></div>
+  <section id="transcript" aria-label="字幕" hidden>
+    <div id="lines" lang="en"></div>
+    <div id="detail"></div>
+  </section>
+  <div id="controls">
+    <button type="button" class="link" id="previous" title="上一句（←）" aria-label="上一句">‹</button>
+    <button type="button" class="link" id="toggle" title="播放 / 暂停（空格）"></button>
+    <button type="button" class="link" id="next" title="下一句（→）" aria-label="下一句">›</button>
+    <span id="time"></span>
+    <select id="source" aria-label="字幕来源"></select>
+  </div>
+  <footer>
+    <select id="standard" aria-label="按哪种标准判断生词"></select>
+    <input type="range" id="level" min="1000" max="15000" step="500" aria-label="我的词汇量">
+    <span id="level-text"></span>
+    <select id="grade" aria-label="我的水平"></select>
+    <select id="style" aria-label="外观">
+      <option value="plain">简约</option>
+      <option value="night">深蓝 · 夜间</option>
+      <option value="day">深蓝 · 日间</option>
+    </select>
+    <input type="color" id="accent" title="强调色" aria-label="强调色">
+  </footer>
+  <script src="shim.js"></script>
+  <script src="../../extension/src/core.js"></script>
+  <script src="../../extension/src/dicts.js"></script>
+  <script src="../../extension/src/background.js"></script>
+  <script src="subtitles.js"></script>
+  <script src="sidebar.js"></script>
+</body>
+</html>

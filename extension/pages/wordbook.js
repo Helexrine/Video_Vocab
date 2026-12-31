@@ -60,6 +60,12 @@
     $("remove").textContent = `删除 ${checked.size} 个`;
   }
 
+  function sourceView(c) {
+    const label = `${c.title} ${Core.formatTime(c.time)}`;
+    const href = Core.sourceUrl(c);
+    return href ? h("a", { href, target: "_blank", rel: "noreferrer" }, label) : h("div", { className: "source" }, label);
+  }
+
   function row(w) {
     const meaning = h("textarea", { value: w.meaning, rows: Math.max(1, w.meaning.split("\n").length), placeholder: "补上释义后才能导出" });
     meaning.setAttribute("aria-label", `${w.word} 的释义`);
@@ -80,7 +86,7 @@
       h("td", {}, meaning),
       h("td", {}, ...w.contexts.map((c) => h("div", { className: "context" },
         h("div", { lang: "en" }, c.sentence),
-        h("a", { href: Core.videoUrl(c.videoId, c.time), target: "_blank", rel: "noreferrer" }, `${c.title} ${Core.formatTime(c.time)}`)))),
+        sourceView(c)))),
       h("td", {}, h("span", { className: state[0] }, state[1])));
   }
 
@@ -260,6 +266,29 @@
     }
   }
 
+  function download(text, filename) {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    h("a", { href: url, download: filename }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  function saveBackup() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const filename = `video-vocab-backup-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.json`;
+    download(JSON.stringify(Core.makeBackup({ book, known, settings }, now)), filename);
+    $("backup-note").textContent = `已保存到 ${filename}。`;
+  }
+
+  async function loadBackup(file) {
+    try {
+      const { words, known: marked } = await send({ type: "importBackup", data: JSON.parse(await file.text()) });
+      $("backup-note").textContent = `已导入 ${words} 个生词、${marked} 个“认识”的词。原来就有的词合并了例句。`;
+    } catch (error) {
+      $("backup-note").textContent = `导入没有成功：${error instanceof SyntaxError ? "文件内容不完整" : error.message}`;
+    }
+  }
+
   async function exportWords() {
     const result = Core.buildHeronExport(exportTargets());
     const skipped = result.skipped.length ? `${result.skipped.map((w) => w.word).join("、")} 缺释义，没有导出。` : "";
@@ -267,20 +296,25 @@
       notify(skipped);
       return;
     }
-    const blob = new Blob([JSON.stringify(result.payload, null, 2)], { type: "application/json" });
-    if (blob.size > Core.MAX_EXPORT_BYTES) {
+    const text = JSON.stringify(result.payload, null, 2);
+    if (new Blob([text]).size > Core.MAX_EXPORT_BYTES) {
       notify("文件超过 HeronLab 的 10 MB 上限，请勾选一部分词分批导出。");
       return;
     }
-    const url = URL.createObjectURL(blob);
-    h("a", { href: url, download: result.filename }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    download(text, result.filename);
     checked.clear();
     await act({ type: "markExported", words: result.exported });
     notify(`已导出 ${result.exported.length} 个词到 ${result.filename}。在 HeronLab 的 quiz 里打开“导入 / 草案”，选择这个文件。${skipped}`);
   }
 
   $("export").addEventListener("click", exportWords);
+  $("backup-save").addEventListener("click", saveBackup);
+  $("backup-load").addEventListener("click", () => $("backup-file").click());
+  $("backup-file").addEventListener("change", (e) => {
+    const [file] = e.target.files;
+    e.target.value = "";
+    if (file) loadBackup(file);
+  });
   $("remove").addEventListener("click", () => {
     if (confirm(`从生词表删除 ${checked.size} 个词？删除后不能恢复。`)) act({ type: "removeWords", words: [...checked] });
   });

@@ -1,0 +1,40 @@
+/* 简约风格。颜色都在这里，改这一处就行；扩展的 theme.css 提供深蓝风格的同名变量。 */
+:root[data-style="plain"] {
+  color-scheme: dark;
+  --bg-canvas: #0b0b0b;
+  --bg-topbar: #0b0b0b;
+  --bg-surface: #0b0b0b;
+  --bg-surface-alt: #151515;
+  --bg-select-selected: #1c1c1c;
+  --text-primary: #ffffff;
+  --text-secondary: #c4c4c4;
+  --text-muted: #929292;
+  --text-on-canvas: #ffffff;
+  --text-on-canvas-muted: #9a9a9a;
+  --text-on-accent: #0b0b0b;
+  --color-accent: #e6c58f;
+  --color-accent-hover: #f0d7ae;
+  --color-border: #232323;
+  --color-shadow: transparent;
+  --color-success: var(--color-accent);
+  --color-success-bg: transparent;
+  --color-warning: #d9b98a;
+  --color-warning-bg: transparent;
+  --color-danger-bg: transparent;
+  --color-danger-text: #e59a9a;
+  --color-grid-line: transparent;
+  --border-width: 1px;
+  --border-width-strong: 1px;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --font-heading: Roboto, Arial, "Microsoft YaHei", sans-serif;
+  --font-ui: Roboto, Arial, "Microsoft YaHei", sans-serif;
+  --font-mono: Roboto, Arial, "Microsoft YaHei", sans-serif;
+}
+/* 生词表和设置窗口 */
+:root[data-style="plain"] :is(h1, h2, h3, .name, .btn, .sq-btn, .badge, th, nav a, .dicts b, .standard b) { font-weight: 400; }
+:root[data-style="plain"] :is(td, th, .standard, .preview > div, .dicts li, .known-item, .notice, .badge, .sq-btn, .toolbar input, .toolbar select) { border-width: 1px; }
+:root[data-style="plain"] td, :root[data-style="plain"] th { border-width: 0 0 1px; }
+:root[data-style="plain"] main > .panel { padding: 0; border: 0; }
+:root[data-style="plain"] nav a[aria-current] { color: var(--text-primary); background: none; border-color: transparent; text-decoration: underline; text-underline-offset: 8px; }
+:root[data-style="plain"] #theme { display: none; } /* 日间和夜间只属于深蓝风格 */

@@ -338,6 +338,66 @@
     return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&t=${Math.max(0, Math.floor(seconds))}s`;
   }
 
+  /** 生词出处的网址。桌面版的本地影片没有网址，返回空串。 */
+  function sourceUrl(context) {
+    return String(context.videoId).startsWith("file:") ? "" : videoUrl(context.videoId, context.time);
+  }
+
+  // ---------- 备份：在扩展和桌面版之间搬生词表 ----------
+
+  const MAX_CONTEXTS = 5;
+  const BACKUP_TYPE = "video-vocab-backup";
+  const LEVEL_KEYS = ["standard", "level", "cefr", "ielts", "exam", "dicts"];
+
+  function makeBackup({ book, known, settings }, now = new Date()) {
+    return { type: BACKUP_TYPE, version: 1, savedAt: now.getTime(), book, known, settings };
+  }
+
+  /** 把备份合并进现有数据。同一个词一边是生词、一边标了“认识”时，以后一次操作为准。 */
+  function mergeBackup(stored, data) {
+    if (!data || data.type !== BACKUP_TYPE || typeof data.book !== "object" || typeof data.known !== "object") {
+      throw new Error("这不是 Video Vocab 的备份文件");
+    }
+    const book = { ...stored.book };
+    const known = { ...stored.known };
+    const counts = { words: 0, known: 0 };
+    const text = (value) => (typeof value === "string" ? value : "");
+    const number = (value) => (Number.isFinite(value) ? value : 0);
+    for (const [key, w] of Object.entries(data.book || {})) {
+      if (!w || w.word !== key || key === "__proto__") continue;
+      const addedAt = number(w.addedAt);
+      if (number(own(known, key)) > addedAt) continue;
+      const old = own(book, key);
+      const contexts = [...(old ? old.contexts : [])];
+      for (const c of Array.isArray(w.contexts) ? w.contexts : []) {
+        if (!c || contexts.some((x) => x.sentence === c.sentence && x.videoId === c.videoId)) continue;
+        contexts.push({ sentence: text(c.sentence), title: text(c.title), videoId: text(c.videoId), time: number(c.time) });
+      }
+      book[key] = {
+        word: key,
+        phonetic: (old && old.phonetic) || text(w.phonetic),
+        meaning: (old && old.meaning) || text(w.meaning),
+        contexts: contexts.slice(-MAX_CONTEXTS),
+        addedAt: old ? Math.min(old.addedAt, addedAt) : addedAt,
+        exportedAt: Math.max(old ? old.exportedAt : 0, number(w.exportedAt)),
+      };
+      delete known[key];
+      if (!old) counts.words++;
+    }
+    for (const [key, time] of Object.entries(data.known || {})) {
+      if (key === "__proto__" || own(known, key)) continue;
+      const old = own(book, key);
+      if (old && old.addedAt > number(time)) continue;
+      delete book[key];
+      known[key] = number(time) || 1;
+      counts.known++;
+    }
+    // 水平设置只在这边还没设置过时带过来
+    const settings = Object.keys(stored.settings).length ? stored.settings
+      : Object.fromEntries(LEVEL_KEYS.filter((k) => own(data.settings || {}, k) !== undefined).map((k) => [k, data.settings[k]]));
+    return { book, known, settings, counts };
+  }
+
   // ---------- 导出到 HeronLab（QuizImportPayload v1） ----------
 
   const MAX_EXPORT_BYTES = 10 * 1024 * 1024;
@@ -396,7 +456,8 @@
         },
         body_md: w.contexts.map((c) => {
           const label = `${c.title || "YouTube"} ${formatTime(c.time)}`.replace(/[\\[\]]/g, "\\$&");
-          return `来源：[${label}](${videoUrl(c.videoId, c.time)})`;
+          const url = sourceUrl(c);
+          return url ? `来源：[${label}](${url})` : `来源：${label}`;
         }).join("\n\n"),
       });
     }
@@ -424,9 +485,9 @@
 
   const api = {
     DEFAULT_SETTINGS, MAX_EXPORT_BYTES, CEFR_LEVELS, IELTS_SIZES, EXAMS, CONTROLS, isUnfamiliar, previewWords,
-    parseJson3, buildSentences, sentenceIndexAt, tokensOf, normalise, lookupWord, lookupPhrase,
+    parseJson3, pushWords, buildSentences, sentenceIndexAt, tokensOf, normalise, lookupWord, lookupPhrase,
     findProperNouns, indexOccurrences, selectOccurrences, visibleAt,
-    parseSenses, shortGloss, formatTime, videoUrl, buildHeronExport,
+    parseSenses, shortGloss, formatTime, videoUrl, sourceUrl, makeBackup, mergeBackup, MAX_CONTEXTS, buildHeronExport,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VVCore = api;

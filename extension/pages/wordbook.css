@@ -28,6 +28,8 @@ textarea:hover { border-color: var(--color-border); }
 textarea:focus { background: var(--bg-select-selected); border-color: var(--color-accent); outline: 0; }
 .context + .context { margin-top: 8px; }
 .context a { display: inline-block; font-size: 13px; color: var(--text-secondary); text-underline-offset: 3px; }
+.context .source { font-size: 13px; color: var(--text-secondary); }
+.spaced { margin-top: 32px; }
 .context a:hover { color: var(--text-primary); }
 .empty { padding: 36px 16px; text-align: center; color: var(--text-secondary); }
 .known-list { display: flex; flex-wrap: wrap; gap: 10px; }
