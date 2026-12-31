@@ -52,7 +52,7 @@ static class Native
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)] public static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
     public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint ms, out IntPtr res);
-    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
@@ -96,7 +96,7 @@ class Receiver : NativeWindow
 
 class Pot
 {
-    public const int TOTAL = 0x5002, CUR = 0x5004, SEEK = 0x5005, STATUS = 0x5006, SETSTATUS = 0x5007, CLOSE = 0x5009, FILE = 0x6020;
+    public const int TOTAL = 0x5002, CUR = 0x5004, SEEK = 0x5005, STATUS = 0x5006, SETSTATUS = 0x5007, FILE = 0x6020;
     public readonly IntPtr H;
     readonly Receiver rx;
     public int Failures;
@@ -417,7 +417,9 @@ static class AutoTest
         {
             if (ff != null) ff.Exit();
             if (side != null) side.Dispose();
-            p.Send(Pot.CLOSE, 0); // 只关掉本次测试自己打开的窗口
+            // 只关掉本次测试自己打开的窗口。SDK 的关闭命令 0x5009 只会停止播放，所以用 WM_CLOSE
+            Native.PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero);
+            L("测试窗口已关闭: {0}", Wait(delegate { return !Native.IsWindow(h); }, 5000));
         }
     }
     static void Timing(Pot p)
